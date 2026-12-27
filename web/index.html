@@ -173,6 +173,7 @@
   dialog .solid { padding: 0.6rem 1.2rem; }
   .extras { display: flex; flex-wrap: wrap; gap: 0.9rem 2.2rem; margin-top: 1.5rem; }
   .check { display: flex; gap: 0.6rem; align-items: center; cursor: pointer; }
+  .check small { display: block; color: var(--muted); font-size: 0.88rem; }
   .check input { width: 1.15rem; height: 1.15rem; accent-color: var(--text); margin: 0; }
 
   .pairing { background: var(--raised); border-radius: 12px; padding: 1.4rem 1.5rem; }
@@ -274,7 +275,7 @@
       <div class="heading"><h2>Tuning</h2><button class="quiet" id="reset">Reset tuning</button></div>
       <div class="dials" id="dials"></div>
       <div class="extras">
-        <label class="check" data-sound><input type="checkbox" id="idle"> Soft glow when nothing is playing</label>
+        <label class="check" data-sound><input type="checkbox" id="idle"><span>Soft glow when nothing is playing<small id="idle-note" hidden>Press Start to see it. A stopped lamp shows its own scene.</small></span></label>
         <label class="check"><input type="checkbox" id="flip"> Flip top and bottom</label>
       </div>
     </section>
@@ -847,11 +848,12 @@ events.onmessage = e => {
   $("quit").textContent = needsPairing ? "Quit" : "Quit and restore my scene";
   $("pair").textContent = state === "pairing" ? "Stop looking" : "Find my light";
   if (on && view === "effects") say(`${s.lamp} is showing ${options.effects[s.effect]?.name ?? "an effect"}.`);
-  else if (on) say(s.quiet ? `Nothing is playing on ${s.output}. Put on some music.` : `${s.lamp} is following ${s.output}.`);
+  else if (on) say(s.quiet ? `Nothing is playing on ${s.output}${settings.idle === "glow" ? ", so the lamp glows softly." : ". Put on some music."}` : `${s.lamp} is following ${s.output}.`);
   else if (state === "starting") say("Connecting to the lamp...");
   else if (state === "pairing") say("Looking for your light. Tap Connect to API now.");
   else if (s.message) say(s.message, true);
   else say(needsPairing ? "This PC isn't paired with a light yet." : "Stopped. The lamp is back on its scene.");
+  $("idle-note").hidden = on || settings.idle !== "glow";
   $("bpm").textContent = on && !s.quiet && s.bpm ? `${s.bpm} BPM` : "";
   for (const input of document.querySelectorAll("input[name=mode]"))
     input.parentNode.classList.toggle("now", settings.mode === "auto" && on && input.value === s.effect);

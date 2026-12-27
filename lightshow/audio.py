@@ -7,6 +7,7 @@ import pyaudiowpatch as pyaudio
 
 FFT_SIZE = 4096
 HOPS_PER_SECOND = 100
+SILENCE = 1e-4  # quieter than this is nothing: paused programs can send noise around 3e-5
 MAX_HOPS = 10  # after a hiccup, skip old sound instead of catching up
 
 
@@ -52,7 +53,7 @@ class Loopback:
         with self.lock:
             self.ring = np.concatenate((self.ring[len(mono):], mono))
             self.total += len(mono)
-            if np.abs(mono).max(initial=0) > 1e-5:
+            if np.abs(mono).max(initial=0) > SILENCE:
                 self.heard = time.perf_counter()
         return None, pyaudio.paContinue
 

@@ -38,7 +38,7 @@ class Effects(unittest.TestCase):
         still.__dict__.update(vars(demo._moments()[0]))
         still.kick = still.snare = still.hat = type("Hit", (), {"count": 0, "level": 0.0})()
         still.levels, still.spectrum, still.loudness, still.intensity = np.zeros(3), np.zeros(36), 0.0, 0.0
-        for idle, lowest, highest in (("dark", 0, 3), ("glow", 20, 90)):
+        for idle, lowest, highest in (("dark", 0, 3), ("glow", 80, 150)):
             stage, chosen = Stage(24, seed=1), {**settings.DEFAULTS, "idle": idle}
             frames = [stage.draw(still, 1 / 30, chosen, quiet=10) for _ in range(300)]
             self.assertTrue(lowest <= frames[-1].max() <= highest, (idle, frames[-1].max()))

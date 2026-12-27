@@ -205,6 +205,42 @@ class Panel(unittest.TestCase):
         self.assertGreater(seen[:, 0, 2].sum(), 3 * seen[:, 0, 0].sum())  # blue
         self.assertEqual(settings.load()["palette"], "blue")
 
+    def test_soft_glow_when_the_music_stops(self):
+        """Real silence detection: music, then only the faint noise a paused program sends, then music again."""
+        class Player(Drum):
+            playing = True
+            quiet_for = Loopback.quiet_for
+
+            def _on_audio(self, data, *rest):
+                if not Player.playing:
+                    data = np.full(len(data) // 4, 3e-5, np.float32).tobytes()
+                return super()._on_audio(data, *rest)
+
+        def brightest(seconds):
+            self.frames.clear()
+            time.sleep(seconds)
+            return [rgb.max() for _, rgb in list(self.frames)]
+
+        show.Loopback = Player
+        self.addCleanup(setattr, show, "Loopback", Drum)
+        self.ask("POST", "/settings", {"idle": "glow", "palette": "red"})
+        self.begin()
+        time.sleep(2)
+        self.assertLess(min(brightest(1)), 30)  # dark between the beats
+        Player.playing = False
+        time.sleep(4.5)
+        glow = brightest(1)
+        self.assertGreater(min(glow), 70)
+        self.assertLess(max(glow), 160)
+        self.assertTrue(self.show.quiet)
+        self.ask("POST", "/settings", {"idle": "dark"})
+        time.sleep(1.5)
+        self.assertLess(max(brightest(0.5)), 5)
+        self.ask("POST", "/settings", {"idle": "glow"})
+        Player.playing = True
+        time.sleep(1.5)
+        self.assertLess(min(brightest(1.2)), 30)  # the glow makes room for the music
+
     def test_effects_page_needs_no_sound(self):
         """It never opens the sound output, and the lamp can change page while it runs."""
         opened, works = [], [False]

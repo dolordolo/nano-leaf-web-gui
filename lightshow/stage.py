@@ -63,10 +63,10 @@ class Stage:
             old = np.clip(self.leaving.draw(a, pace, ink), 0, 1)
             rgb = old + (rgb - old) * self.blend
 
-        resting = settings["idle"] == "glow" and quiet > 3
-        self.glow += (resting - self.glow) * (1 - fade(dt, 1.5 if resting else 0.2))
+        resting = settings["idle"] == "glow" and quiet > 2
+        self.glow += (resting - self.glow) * (1 - fade(dt, 0.8 if resting else 0.2))
         if self.glow > 0.004:
-            breath = 0.2 + 0.07 * np.sin(self.time * 0.9 + 2.5 * self.x)
+            breath = 0.45 + 0.12 * np.sin(self.time * 0.9 + 2.5 * self.x)
             rgb = np.maximum(rgb, ink.paint(ink.spread * self.x) * breath[:, None] * self.glow)
 
         if settings["smooth"] > 0:
