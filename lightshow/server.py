@@ -69,7 +69,8 @@ class Panel(BaseHTTPRequestHandler):
     def status(self):
         """A short summary for scripts, such as an assistant that installs this for someone."""
         show = self.show
-        return {"state": show.state, "message": show.message, "light": show.lamp, "leds": len(show.frame),
+        return {"state": show.state, "message": show.message, "light": show.lamp,
+                "leds": len(show.frame) if show.state == "running" else 0,
                 "listening_to": show.output, "music_playing": not show.quiet}
 
     def page(self):
