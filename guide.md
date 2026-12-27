@@ -1,4 +1,4 @@
-# Install guide for an AI agent
+# Install guide for an AI agent (in case you are a lazy bum like everyone lately)
 
 You are helping a person install a light show on their Windows PC. It makes their Nanoleaf light react to the music the PC plays. The person may not be technical. You run the commands, and they do the few steps only a person can do.
 
