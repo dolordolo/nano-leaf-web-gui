@@ -1,0 +1,53 @@
+# How it works
+
+1. **Sound:** WASAPI loopback hands over the default output's sound every 10 ms.
+2. **Analysis**, 100 times a second:
+   - A 4096-sample FFT, weighted towards the newest sound, is grouped into 36 bands spaced like human hearing.
+   - Levels adjust themselves, so quiet and loud songs both fill the range.
+   - Kicks, snares and hi-hats are sudden rises in their bands that stand out from the last second (spectral flux).
+   - The tempo comes from autocorrelation over six seconds, and a clock stays in step with the beat.
+3. **Light**, 30 times a second: the effect draws the lamp, with palette blends calculated in the OKLab color space.
+4. **Lamp:** frames go straight to the light over the local network by UDP, port 60222. Pairing and scenes use HTTP on port 16021. This is the [Nanoleaf Matter WiFi Essentials Open API](https://nanoleaf.atlassian.net/wiki/spaces/nlapid/pages/2296381472/Nanoleaf+Matter+WiFi+Essentials+Open+API+Documentation).
+
+On a simulated drum, the light command goes out about 40 ms after the hit with no delay set.
+
+The panel only answers this PC, and only its own page. The light's access key is saved in `lamp.json` and your choices in `settings.json`. Git ignores both.
+
+## Effects
+
+| Effect | What it does |
+| --- | --- |
+| Auto | Changes effect to suit the music, on a beat |
+| Pulse | The whole lamp hits with the beat |
+| Fusion | Live spectrum, a flash on the kick and a crest that runs up the lamp |
+| Spectrum | Bass at the bottom, treble at the top, with an afterglow |
+| Level | Fills up with loudness, with a falling peak marker |
+| Burst | Bursts out from the middle |
+| Ripple | Kicks shoot up, snares fall down |
+| Flow | Sound rises up the lamp like smoke, colored by its pitch |
+| Fire | Flames that the bass feeds |
+| Sparks | Hi-hats glitter over a bass glow |
+| Bounce | A ball that lands on every beat, in time with the tempo |
+| Aurora | Slow curtains of color for calm music |
+
+To add one, write a class in `lightshow/effects.py` with a `name`, a `hint` and a `draw` method that returns one color per LED, then add it to `EFFECTS`. The panel picks it up and draws its preview by itself.
+
+## Without the panel
+
+The Python environment is in `%USERPROFILE%\lamp-audio-venv`. In PowerShell, from the project folder:
+
+```powershell
+& "$env:USERPROFILE\lamp-audio-venv\Scripts\python.exe" -m lightshow run --mode fusion --palette sunset
+& "$env:USERPROFILE\lamp-audio-venv\Scripts\python.exe" -m lightshow check
+& "$env:USERPROFILE\lamp-audio-venv\Scripts\python.exe" -m lightshow --help
+```
+
+http://127.0.0.1:47824/status gives a short summary of the running show as JSON.
+
+## Tests
+
+```powershell
+& "$env:USERPROFILE\lamp-audio-venv\Scripts\python.exe" -m unittest
+```
+
+They use a made-up drum loop and a simulated lamp, so nothing lights up.

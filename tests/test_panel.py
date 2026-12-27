@@ -181,8 +181,12 @@ class Panel(unittest.TestCase):
         self.assertGreater(seen[:, 0, 2].sum(), 3 * seen[:, 0, 0].sum())  # blue
         self.assertEqual(settings.load()["palette"], "blue")
 
-    def test_events(self):
+    def test_events_and_status(self):
         self.begin()
+        time.sleep(0.2)
+        status = json.loads(self.ask("GET", "/status")[1])
+        self.assertEqual(status, {"state": "running", "message": "", "light": "Fake lamp", "leds": 24,
+                                  "listening_to": "Test drum", "music_playing": True})
         conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
         conn.request("GET", "/events")
         event = json.loads(conn.getresponse().readline()[6:])

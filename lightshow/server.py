@@ -66,6 +66,12 @@ class Panel(BaseHTTPRequestHandler):
                 "song": {"title": song.title, "artist": song.artist, "version": song.version,
                          "cover": song.cover is not None, "colours": song.colours}}
 
+    def status(self):
+        """A short summary for scripts, such as an assistant that installs this for someone."""
+        show = self.show
+        return {"state": show.state, "message": show.message, "light": show.lamp, "leds": len(show.frame),
+                "listening_to": show.output, "music_playing": not show.quiet}
+
     def page(self):
         options = {"effects": {key: {"name": e.name, "hint": e.hint} for key, e in EFFECTS.items()},
                    "palettes": {key: {**p, "swatch": swatch(p["colours"])} for key, p in PALETTES.items()},
@@ -80,6 +86,8 @@ class Panel(BaseHTTPRequestHandler):
             self.reply(403)
         elif path == "/":
             self.reply(200, self.page().encode(), "text/html; charset=utf-8")
+        elif path == "/status":
+            self.reply(200, json.dumps(self.status(), indent=1).encode())
         elif path == "/previews":
             pictures = demo.previews(self.show.settings, self.show.song.colours)
             self.reply(200, json.dumps({k: base64.b64encode(v).decode() for k, v in pictures.items()}).encode())
