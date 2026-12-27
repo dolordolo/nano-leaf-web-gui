@@ -1,6 +1,7 @@
 # Your lamp's access key and your own settings
 lamp.json
 settings.json
+presets.json
 
 __pycache__/
 .venv/

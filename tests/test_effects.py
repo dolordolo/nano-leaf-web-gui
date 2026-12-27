@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from lightshow import colour, demo, settings
+from lightshow import colour, demo, presets, settings
 from lightshow.effects import EFFECTS, Director
 from lightshow.stage import Stage
 
@@ -85,6 +85,17 @@ class Settings(unittest.TestCase):
         self.assertEqual(settings.merged(base, {"mode": "vu"})["mode"], "level")  # its old name
         self.assertEqual(settings.merged(base, {"custom": ["#FF0000"]})["custom"], ["#ff0000"])
         self.assertEqual(settings.merged(base, {"custom": ["#ff0000"] * 7}), base)
+
+
+class Presets(unittest.TestCase):
+    def test_only_well_formed_presets_are_kept(self):
+        kept = presets.cleaned([{"name": "  My   preset "}, {"name": "my PRESET"}, {"name": ""}, "x", {"mode": "pulse"},
+                                {"name": "B" * 99, "mode": "nope", "brightness": 5, "delay": 400}])
+        self.assertEqual([preset["name"] for preset in kept], ["My preset", "B" * settings.NAME_LENGTH])
+        self.assertEqual((kept[1]["mode"], kept[1]["brightness"]), (settings.DEFAULTS["mode"], 1.0))
+        self.assertNotIn("delay", kept[1])  # found by ear, so it's not part of a preset
+        self.assertEqual(len(presets.cleaned([{"name": str(n)} for n in range(99)])), presets.MOST)
+        self.assertEqual(presets.cleaned({"name": "x"}), [])
 
 
 if __name__ == "__main__":

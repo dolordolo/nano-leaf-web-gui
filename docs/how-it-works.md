@@ -11,7 +11,7 @@
 
 On a simulated drum, the light command goes out about 40 ms after the hit with no delay set.
 
-The panel only answers this PC, and only its own page. The light's access key is saved in `lamp.json` and your choices in `settings.json`. Git ignores both.
+The panel only answers this PC, and only its own page. The light's access key is saved in `lamp.json`, your choices in `settings.json` and your presets in `presets.json`. Git ignores all three.
 
 ## Effects
 

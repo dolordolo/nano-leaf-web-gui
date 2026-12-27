@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from lightshow import lamp as lamps
-from lightshow import settings, show
+from lightshow import presets, settings, show
 from lightshow.audio import FFT_SIZE, Loopback
 from lightshow.server import PanelServer
 
@@ -85,6 +85,7 @@ class Panel(unittest.TestCase):
     def setUpClass(cls):
         folder = Path(tempfile.mkdtemp())
         settings.LAMP_FILE, settings.SETTINGS_FILE = folder / "lamp.json", folder / "settings.json"
+        presets.FILE = folder / "presets.json"
         show.Loopback = Drum
         lamps.own_address = lambda: LAMP
         lamps.neighbours = lambda ip: [LAMP]
@@ -193,6 +194,20 @@ class Panel(unittest.TestCase):
         conn.close()
         self.assertEqual((event["state"], len(event["leds"]), len(event["meter"])), ("running", 24, 36))
         self.assertNotIn(KEY, json.dumps(event))
+
+    def test_presets(self):
+        first = json.loads(self.ask("GET", "/presets")[1])
+        self.assertEqual(first["presets"], [])  # the person makes them all
+        mine = {"name": "Mine", "mode": "ripple", "palette": "laser"}
+        status, answer = self.ask("POST", "/presets", {"version": first["version"], "presets": [mine]})
+        saved = json.loads(answer)
+        self.assertEqual((status, [preset["name"] for preset in saved["presets"]]), (200, ["Mine"]))
+        self.assertEqual(len(saved["presets"][0]["preview"]), 60 * 24 * 4)
+        self.assertEqual(presets.load()[0]["mode"], "ripple")
+        stale = self.ask("POST", "/presets", {"version": first["version"], "presets": []})
+        self.assertEqual((stale[0], len(presets.load())), (409, 1))  # an old tab can't wipe them
+        self.ask("POST", "/settings", {"preset": "Mine"})
+        self.assertEqual(settings.load()["preset"], "Mine")
 
     def test_scene_comes_back_and_takeover_is_respected(self):
         self.begin()

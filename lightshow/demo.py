@@ -61,13 +61,14 @@ def _moments():
     return result
 
 
+def preview(settings, cover=None):
+    """A few seconds of an effect as raw RGB: one column per frame, top LED first."""
+    mode = "fusion" if settings["mode"] == "auto" else settings["mode"]
+    neutral = {**settings, "mode": mode, "flip": False, "brightness": 1.0, "idle": "dark"}
+    stage = Stage(PREVIEW_LEDS, seed=4)
+    frames = [stage.draw(m, 1 / PREVIEW_FPS, neutral, cover) for m in _moments()]
+    return np.stack(frames[-PREVIEW_SECONDS * PREVIEW_FPS:], axis=1)[::-1].tobytes()
+
+
 def previews(settings, cover=None):
-    """For each effect, a few seconds of light as raw RGB: one column per frame, top LED first."""
-    neutral = {**settings, "flip": False, "brightness": 1.0, "idle": "dark"}
-    result = {}
-    for key in EFFECTS:
-        stage = Stage(PREVIEW_LEDS, seed=4)
-        frames = [stage.draw(m, 1 / PREVIEW_FPS, {**neutral, "mode": key}, cover) for m in _moments()]
-        picture = np.stack(frames[-PREVIEW_SECONDS * PREVIEW_FPS:], axis=1)[::-1]
-        result[key] = picture.tobytes()
-    return result
+    return {key: preview({**settings, "mode": key}, cover) for key in EFFECTS}

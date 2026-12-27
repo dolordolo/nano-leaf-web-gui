@@ -7,7 +7,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import demo
+from . import demo, presets
 from . import settings as store
 from .colour import PALETTES, swatch
 from .effects import EFFECTS
@@ -25,6 +25,7 @@ class PanelServer(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", port), Panel)
         self.show = show
         self.saving = threading.Lock()
+        self.presets, self.presets_version = presets.load(), 1
 
     def handle_error(self, request, client_address):
         if not isinstance(sys.exception(), ConnectionError) and sys.stderr:  # closed tabs are fine
@@ -59,12 +60,21 @@ class Panel(BaseHTTPRequestHandler):
 
     def snapshot(self):
         show, song = self.show, self.show.song
-        return {"page": PAGE.stat().st_mtime_ns // 1_000_000, "state": show.state, "message": show.message, "lamp": show.lamp, "output": show.output,
+        return {"page": PAGE.stat().st_mtime_ns // 1_000_000, "presets": self.server.presets_version,
+                "state": show.state, "message": show.message, "lamp": show.lamp, "output": show.output,
                 "quiet": show.quiet, "settings": show.settings, "effect": show.effect,
                 "bpm": round(show.bpm), "meter": (show.meter * 100).round().astype(int).tolist(),
                 "leds": ["#%02x%02x%02x" % tuple(led) for led in show.frame.tolist()],
                 "song": {"title": song.title, "artist": song.artist, "version": song.version,
                          "cover": song.cover is not None, "colours": song.colours}}
+
+    def presets(self):
+        """The presets, each with a picture of what it does."""
+        cover = self.show.song.colours
+        pictures = (demo.preview({**self.show.settings, **preset}, cover) for preset in self.server.presets)
+        return {"version": self.server.presets_version,
+                "presets": [{**preset, "preview": base64.b64encode(p).decode()}
+                          for preset, p in zip(self.server.presets, pictures)]}
 
     def status(self):
         """A short summary for scripts, such as an assistant that installs this for someone."""
@@ -78,6 +88,7 @@ class Panel(BaseHTTPRequestHandler):
                    "palettes": {key: {**p, "swatch": swatch(p["colours"])} for key, p in PALETTES.items()},
                    "defaults": store.DEFAULTS, "limits": store.LIMITS,
                    "maxCustom": store.MAX_CUSTOM,
+                   "presets": {"keys": presets.KEYS, "most": presets.MOST, "nameLength": store.NAME_LENGTH},
                    "preview": {"width": demo.PREVIEW_SECONDS * demo.PREVIEW_FPS, "height": demo.PREVIEW_LEDS}}
         return PAGE.read_text(encoding="utf-8").replace("/*OPTIONS*/null", json.dumps(options))
 
@@ -92,6 +103,8 @@ class Panel(BaseHTTPRequestHandler):
         elif path == "/previews":
             pictures = demo.previews(self.show.settings, self.show.song.colours)
             self.reply(200, json.dumps({k: base64.b64encode(v).decode() for k, v in pictures.items()}).encode())
+        elif path == "/presets":
+            self.reply(200, json.dumps(self.presets()).encode())
         elif path == "/cover" and self.show.song.cover:
             self.reply(200, self.show.song.cover, "image/jpeg")
         elif path == "/events":
@@ -116,7 +129,7 @@ class Panel(BaseHTTPRequestHandler):
     def do_POST(self):
         size = self.headers.get("Content-Length", "")
         if not self.allowed() or self.headers.get("Content-Type") != "application/json" \
-                or not size.isdigit() or int(size) > 4096:
+                or not size.isdigit() or int(size) > 32768:
             self.close_connection = True
             return self.reply(403)
         try:
@@ -128,6 +141,13 @@ class Panel(BaseHTTPRequestHandler):
             with self.server.saving:
                 show.settings = store.merged(show.settings, body)
                 store.write(store.SETTINGS_FILE, show.settings)
+        elif self.path == "/presets" and isinstance(body, dict) and isinstance(body.get("presets"), list):
+            with self.server.saving:
+                if body.get("version") != self.server.presets_version:
+                    return self.reply(409)  # another tab changed them first
+                self.server.presets = presets.save(body["presets"])
+                self.server.presets_version += 1
+            return self.reply(200, json.dumps(self.presets()).encode())
         elif self.path == "/start":
             show.start()
         elif self.path == "/stop":

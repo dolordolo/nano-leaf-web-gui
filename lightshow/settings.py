@@ -21,12 +21,14 @@ DEFAULTS = {
     "drift": 0.5,           # how fast the colours move along
     "idle": "dark",         # or "glow", when nothing is playing
     "flip": False,
+    "preset": "",           # name of the preset in use
 }
 LIMITS = {"delay": (0, 500), "sensitivity": (0.4, 2.0), "brightness": (0.05, 1.0),
           "smooth": (0.0, 1.0), "spread": (0.0, 1.0), "drift": (0.0, 1.0)}
 CHOICES = {"mode": {"auto", *EFFECTS}, "palette": {"cover", "custom", *PALETTES}, "idle": {"dark", "glow"}}
 RENAMED = {"vu": "level"}
 MAX_CUSTOM = 6
+NAME_LENGTH = 30
 
 
 def merged(settings, changes):
@@ -40,6 +42,8 @@ def merged(settings, changes):
             result[key] = RENAMED.get(value, value)
         elif key == "flip" and isinstance(value, bool):
             result[key] = value
+        elif key == "preset" and isinstance(value, str):
+            result[key] = value[:NAME_LENGTH]
         elif (key == "custom" and isinstance(value, list) and 1 <= len(value) <= MAX_CUSTOM
               and all(is_colour(c) for c in value)):
             result[key] = [c.lower() for c in value]

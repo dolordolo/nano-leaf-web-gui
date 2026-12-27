@@ -84,6 +84,29 @@
   .bpm { color: var(--muted); font-family: var(--display); font-variant-numeric: tabular-nums; }
   .meter { display: block; width: 100%; height: 44px; margin-bottom: 1rem; }
 
+  .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  #naming, #preset-new { margin-left: auto; }
+  #naming input {
+    font: inherit; color: inherit; background: var(--floor); border: 1px solid var(--line); border-radius: 8px;
+    padding: 0.4rem 0.65rem; min-width: 0; width: 13rem;
+  }
+  .solid { border: 0; background: var(--text); color: #121624; font-weight: 600; padding: 0.45rem 1rem; }
+  #presets { position: relative; }
+  .empty { color: var(--muted); }
+  .preset { width: 100%; border: 0; text-align: left; font: inherit; color: inherit; }
+  .tile.preset canvas { height: 34px; }
+  .preset b { display: block; padding-right: 1.1rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .preset[aria-pressed=true]::after { box-shadow: inset 0 0 0 2px var(--text); }
+  .preset kbd { position: absolute; right: 0.7rem; bottom: 0.6rem; font: 0.82rem var(--display); color: var(--muted); }
+  .bar-text { color: var(--muted); margin-right: 0.4rem; overflow-wrap: anywhere; }
+  #preset-bar { margin-top: 0.8rem; min-height: 2.4rem; }
+  #preset-bar button { font-size: 0.92rem; padding: 0.35rem 0.8rem; border-radius: 8px; }
+  #preset-bar button:disabled { opacity: 0.4; cursor: default; }
+  .note { position: absolute; top: calc(100% + 0.35rem); color: var(--muted); } /* in the gap, so nothing jumps */
+  .note button { background: none; border: 0; padding: 0 0.3rem; color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+  @media (hover: none) { .preset kbd { display: none; } }
+
   .grid { display: grid; gap: 0.6rem; }
   .effects { grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
   .swatches { grid-template-columns: repeat(auto-fill, minmax(8.6rem, 1fr)); }
@@ -172,7 +195,7 @@
 <main>
   <div class="top">
     <div class="title"><h1>Lamp control</h1>
-      <nav class="controls" aria-label="Sections"><a href="#effect">Effect</a><a href="#colors">Colors</a><a href="#tuning">Tuning</a></nav></div>
+      <nav class="controls" aria-label="Sections"><a href="#presets">Presets</a><a href="#effect">Effect</a><a href="#colors">Colors</a><a href="#tuning">Tuning</a></nav></div>
     <p class="status" id="status" role="status">Connecting...</p>
     <button class="power" id="power" disabled>Start</button>
   </div>
@@ -188,6 +211,26 @@
   </section>
 
   <div class="controls">
+    <section id="presets">
+      <div class="heading"><h2>Presets</h2>
+        <button class="quiet" id="preset-new">Save as preset</button>
+        <form class="actions" id="naming" hidden>
+          <input id="preset-name" aria-label="Preset name" placeholder="Name your preset" autocomplete="off" required>
+          <button class="solid" id="preset-save">Save</button><button type="button" class="quiet" id="preset-cancel">Cancel</button>
+        </form>
+      </div>
+      <p class="empty" id="preset-empty">No presets yet. Set the effect, colors and tuning the way you like, then press Save as preset.</p>
+      <div class="grid swatches" id="preset-list"></div>
+      <div class="actions" id="preset-bar" hidden>
+        <span class="bar-text" id="preset-state"></span>
+        <button class="solid" id="preset-update">Update preset</button><button class="quiet" id="preset-back">Undo changes</button>
+        <button class="quiet" id="preset-rename">Rename</button>
+        <button class="quiet" id="preset-left" aria-label="Move left">←</button><button class="quiet" id="preset-right" aria-label="Move right">→</button>
+        <button class="quiet" id="preset-delete">Delete</button>
+      </div>
+      <p class="note" id="preset-note" role="status"></p>
+    </section>
+
     <section id="effect">
       <div class="heading"><h2>Effect</h2><span class="bpm" id="bpm"></span><button class="quiet" id="surprise">Surprise me</button></div>
       <canvas class="meter" id="meter" aria-hidden="true"></canvas>
@@ -237,14 +280,15 @@ const DIALS = [
 ];
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const narrow = matchMedia("(max-width: 860px)");
-let settings = null, page = null, state = null, song = {}, lastPaint = 0, quitting = false;
+let settings = null, page = null, state = null, song = {}, loadingPresets = false, lastPaint = 0, quitting = false;
 
 const post = (path, body = {}) =>
   fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 // Dragging a slider fires many events, so send at most one update every 60 ms.
-let pending = {}, timer = null;
+let pending = {}, timer = null, touched = 0;
 function save(changes) {
+  touched = performance.now();
   Object.assign(settings, changes);
   Object.assign(pending, changes);
   timer ??= setTimeout(async () => {
@@ -252,8 +296,10 @@ function save(changes) {
     pending = {};
     timer = null;
     try { await post("/settings", sent); } catch {}
+    touched = performance.now();
     if (["palette", "custom", "spread", "drift", "smooth"].some(k => k in sent)) drawPreviews();
   }, 60);
+  markPreset();
 }
 
 /* ---- effects ---- */
@@ -270,6 +316,16 @@ for (const [key, e] of Object.entries(options.effects)) {
   $("effects").append(tile("mode", key, e.name, canvas, e.hint));
 }
 
+function drawPicture(canvas, picture) {
+  const raw = atob(picture), image = new ImageData(canvas.width, canvas.height);
+  for (let i = 0, j = 0; i < raw.length; i += 3, j += 4) {
+    image.data[j] = raw.charCodeAt(i);
+    image.data[j + 1] = raw.charCodeAt(i + 1);
+    image.data[j + 2] = raw.charCodeAt(i + 2);
+    image.data[j + 3] = 255;
+  }
+  canvas.getContext("2d").putImageData(image, 0, 0);
+}
 // Each tile shows two seconds of the effect: time runs left to right, the lamp bottom to top.
 let drawing = false, again = false;
 async function drawPreviews() {
@@ -277,21 +333,154 @@ async function drawPreviews() {
   drawing = true;
   try {
     const pictures = await (await fetch("/previews")).json();
-    for (const canvas of document.querySelectorAll("canvas[data-effect]")) {
-      const raw = atob(pictures[canvas.dataset.effect]);
-      const image = new ImageData(canvas.width, canvas.height);
-      for (let i = 0, j = 0; i < raw.length; i += 3, j += 4) {
-        image.data[j] = raw.charCodeAt(i);
-        image.data[j + 1] = raw.charCodeAt(i + 1);
-        image.data[j + 2] = raw.charCodeAt(i + 2);
-        image.data[j + 3] = 255;
-      }
-      canvas.getContext("2d").putImageData(image, 0, 0);
-    }
+    for (const canvas of document.querySelectorAll("canvas[data-effect]"))
+      drawPicture(canvas, pictures[canvas.dataset.effect]);
   } catch {}
   drawing = false;
   if (again) { again = false; drawPreviews(); }
 }
+
+/* ---- presets ---- */
+// The preset in use stays in use while things are adjusted, so it can be updated or gone back to.
+let presets = [], presetsVersion = 0, renaming = false, noteTimer = null;
+const sameName = (a, b) => a.trim().replace(/\s+/g, " ").toLowerCase() === b.toLowerCase();
+const inUse = () => presets.findIndex(preset => preset.name === settings.preset);
+const unchanged = preset => options.presets.keys.every(k => k === "custom"
+  ? preset.palette !== "custom" || preset.custom.join() === settings.custom.join()
+  : typeof preset[k] === "number" ? Math.abs(preset[k] - settings[k]) < 0.001 : preset[k] === settings[k]);
+const current = name => ({ name, ...Object.fromEntries(options.presets.keys.map(k => [k, settings[k]])) });
+
+function note(text, undo) {
+  clearTimeout(noteTimer);
+  $("preset-note").replaceChildren(text);
+  if (undo) {
+    const button = make("button", { textContent: "Undo" });
+    button.addEventListener("click", undo);
+    $("preset-note").append(" ", button);
+  }
+  if (text) noteTimer = setTimeout(() => note(""), 12000);
+}
+function takePresets(answer) {
+  presets = answer.presets;
+  presetsVersion = answer.version;
+  showPresets();
+}
+async function fetchPresets() { takePresets(await (await fetch("/presets")).json()); }
+async function storePresets(list) {
+  loadingPresets = true;  // this reply brings the new list, so the live view needn't fetch it too
+  try {
+    const reply = await post("/presets", { version: presetsVersion, presets: list.map(({ preview, ...preset }) => preset) });
+    if (reply.status === 409) { await fetchPresets(); note("Your presets changed in another tab. Try that again."); return false; }
+    if (!reply.ok) throw 0;
+    takePresets(await reply.json());
+    return true;
+  } catch { note("That didn't save. Check that the lamp script is running."); return false; } finally { loadingPresets = false; }
+}
+
+function usePreset(preset) {
+  save({ ...Object.fromEntries(options.presets.keys.map(k => [k, k === "custom" ? [...preset.custom] : preset[k]])), preset: preset.name });
+  fill();
+}
+function showPresets() {
+  $("preset-list").replaceChildren(...presets.map((preset, i) => {
+    const canvas = make("canvas", { width: options.preview.width, height: options.preview.height });
+    drawPicture(canvas, preset.preview);
+    const card = make("button", { className: "tile preset", title: preset.name }, canvas, make("b", { textContent: preset.name }));
+    if (i < 9) card.append(make("kbd", { textContent: i + 1, title: `Press ${i + 1} to use this preset` }));
+    card.addEventListener("click", () => usePreset(preset));
+    return card;
+  }));
+  $("preset-empty").hidden = presets.length > 0;
+  markPreset();
+}
+function markPreset() {
+  const at = inUse(), preset = presets[at];
+  presets.forEach((_, i) => $("preset-list").children[i]?.setAttribute("aria-pressed", i === at));
+  $("preset-bar").hidden = !preset;
+  if (!preset) return;
+  const same = unchanged(preset), text = same ? `${preset.name} is on.` : `${preset.name}, changed.`;
+  if ($("preset-state").textContent !== text) $("preset-state").textContent = text;
+  $("preset-update").hidden = $("preset-back").hidden = same;
+  $("preset-left").hidden = $("preset-right").hidden = presets.length < 2;
+  $("preset-left").disabled = at === 0;
+  $("preset-right").disabled = at === presets.length - 1;
+}
+
+const named = () => presets.findIndex(preset => sameName($("preset-name").value, preset.name));
+function labelSave() {
+  $("preset-save").textContent = renaming ? "Rename" : named() < 0 ? "Save" : "Replace";
+}
+function openName(rename) {
+  renaming = rename;
+  $("naming").hidden = false;
+  $("preset-new").hidden = true;
+  $("preset-name").value = rename ? settings.preset : "";
+  $("preset-name").focus();
+  $("preset-name").select();
+  labelSave();
+}
+function closeName() {
+  $("naming").hidden = true;
+  $("preset-new").hidden = false;
+}
+$("preset-name").maxLength = options.presets.nameLength;
+$("preset-name").addEventListener("input", labelSave);
+$("preset-new").addEventListener("click", () => openName(false));
+$("preset-rename").addEventListener("click", () => openName(true));
+$("preset-cancel").addEventListener("click", closeName);
+$("naming").addEventListener("keydown", e => e.key === "Escape" && closeName());
+$("naming").addEventListener("submit", async e => {
+  e.preventDefault();
+  const name = $("preset-name").value.trim().replace(/\s+/g, " "), at = named(), now = inUse();
+  if (!name) return;
+  if (renaming) {
+    if (at >= 0 && at !== now) return note(`You already have a preset called ${presets[at].name}.`);
+    if (now < 0 || !await storePresets(presets.map((preset, i) => i === now ? { ...preset, name } : preset))) return;
+    save({ preset: name });
+    note("");
+    return closeName();
+  }
+  if (at >= 0) { closeName(); return overwrite(at); }
+  if (presets.length >= options.presets.most) return note(`You can keep ${options.presets.most} presets. Delete one first.`);
+  if (!await storePresets([...presets, current(name)])) return;
+  save({ preset: name });
+  closeName();
+  note(`Saved ${name}.`);
+});
+async function overwrite(at) {
+  const old = presets[at];
+  if (!await storePresets(presets.map((preset, i) => i === at ? current(old.name) : preset))) return;
+  save({ preset: old.name });
+  note(`Updated ${old.name}.`, async () => {
+    if (await storePresets(presets.map(preset => preset.name === old.name ? old : preset))) note(`${old.name} is back to how it was saved.`);
+  });
+}
+$("preset-update").addEventListener("click", () => overwrite(inUse()));
+$("preset-back").addEventListener("click", () => usePreset(presets[inUse()]));
+$("preset-delete").addEventListener("click", async () => {
+  const at = inUse(), old = presets[at];
+  if (!await storePresets(presets.filter((_, i) => i !== at))) return;
+  save({ preset: "" });
+  note(`Deleted ${old.name}.`, async () => {
+    const list = [...presets];
+    list.splice(at, 0, old);
+    if (!await storePresets(list)) return;
+    save({ preset: old.name });
+    note(`${old.name} is back.`);
+  });
+});
+for (const [id, by] of [["preset-left", -1], ["preset-right", 1]]) $(id).addEventListener("click", () => {
+  const list = [...presets], at = inUse();
+  list.splice(at + by, 0, ...list.splice(at, 1));
+  note("");
+  storePresets(list);
+});
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey || e.altKey || e.metaKey || !settings) return;
+  if (e.target.closest?.("input:not([type=radio], [type=range], [type=checkbox]), select")) return;  // typing
+  const preset = /^[1-9]$/.test(e.key) && presets[e.key - 1];
+  if (preset && !document.body.classList.contains("unpaired")) usePreset(preset);
+});
 
 /* ---- colors ---- */
 const strip = colours => {
@@ -468,6 +657,18 @@ events.onmessage = e => {
     $("power").disabled = false;
     document.body.classList.remove("gone");
   }
+  // Follow changes made in another tab, but never while something is being changed here.
+  if (!timer && performance.now() - touched > 600 && JSON.stringify(s.settings) !== JSON.stringify(settings)) {
+    const recolour = ["palette", "custom", "spread", "drift", "smooth"].some(k => String(s.settings[k]) !== String(settings[k]));
+    settings = s.settings;
+    fill();
+    markPreset();
+    if (recolour) drawPreviews();
+  }
+  if (s.presets > presetsVersion && !loadingPresets) {
+    loadingPresets = true;
+    fetchPresets().catch(() => {}).finally(() => { loadingPresets = false; });
+  }
   state = s.state;
   const on = state === "running", needsPairing = state === "unpaired" || state === "pairing";
   $("power").textContent = on ? "Stop" : state === "starting" ? "Starting..." : "Start";
@@ -491,6 +692,7 @@ events.onmessage = e => {
 events.onerror = () => {
   if (quitting) return;
   settings = null;
+  presetsVersion = 0;
   gone("The lamp script isn't running. Open Start lamp.bat and this page will reconnect.");
 };
 </script>
