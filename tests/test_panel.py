@@ -1,0 +1,227 @@
+"""The whole program against a simulated lamp on this PC. No real lamp or sound is used."""
+import http.client
+import json
+import os
+import socket
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import numpy as np
+
+from lightshow import lamp as lamps
+from lightshow import settings, show
+from lightshow.audio import FFT_SIZE, Loopback
+from lightshow.server import PanelServer
+
+KEY = "TEST-KEY"
+LAMP = f"127.7.{os.getpid() // 250 % 250}.{os.getpid() % 250 + 1}"  # its own address, so test runs can overlap
+
+
+class FakeLamp(BaseHTTPRequestHandler):
+    scene, pairing = "Cozy Glow", False
+
+    def log_message(self, *args):
+        pass
+
+    def go(self):
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or "{}")
+        status, out = 200, None
+        if self.path == "/api/v1/new":
+            status, out = (200, {"auth_token": KEY}) if FakeLamp.pairing else (403, None)
+        elif f"/{KEY}/" not in self.path:
+            status = 401
+        elif self.path.endswith("/effects/select"):
+            out = FakeLamp.scene
+        elif self.path.endswith("/length"):
+            out = {"numLEDs": 24}
+        elif self.command == "GET":
+            out = {"name": "Fake lamp"}
+        else:
+            status, FakeLamp.scene = 204, body.get("select", "*ExtControl*")
+        raw = json.dumps(out).encode() if out is not None else b""
+        self.send_response(status)
+        if status != 204:
+            self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    do_GET = do_PUT = do_POST = go
+
+
+class Drum(Loopback):
+    """A kick drum exactly once a second, so the light's timing can be measured."""
+
+    def open(self):
+        changed, self.name, self.rate, self.channels = self.name != "Test drum", "Test drum", 48000, 1
+        self.begin = self.filled = time.perf_counter()
+        self.stop = threading.Event()
+        threading.Thread(target=self._drum, daemon=True).start()
+        return changed
+
+    def close(self):
+        if hasattr(self, "stop"):
+            self.stop.set()
+
+    def _drum(self):
+        made = 0
+        while not self.stop.wait(0.005):
+            ready = int((time.perf_counter() - self.begin) * self.rate) // 480 * 480
+            if ready > made:
+                t = self.begin + np.arange(made, ready) / self.rate
+                self._on_audio((0.6 * np.sin(2 * np.pi * 60 * (t % 1)) * np.exp(-(t % 1) / 0.06))
+                               .astype(np.float32).tobytes(), 0, None, 0)
+                made = ready
+
+    def quiet_for(self):
+        return 0.0
+
+
+class Panel(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        folder = Path(tempfile.mkdtemp())
+        settings.LAMP_FILE, settings.SETTINGS_FILE = folder / "lamp.json", folder / "settings.json"
+        show.Loopback = Drum
+        lamps.own_address = lambda: LAMP
+        lamps.neighbours = lambda ip: [LAMP]
+        cls.fake = ThreadingHTTPServer((LAMP, lamps.HTTP_PORT), FakeLamp)
+        threading.Thread(target=cls.fake.serve_forever, daemon=True).start()
+        cls.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        cls.udp.bind((LAMP, lamps.UDP_PORT))
+        cls.frames = []
+        threading.Thread(target=cls.receive, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.fake.shutdown()
+        cls.fake.server_close()
+
+    @classmethod
+    def receive(cls):
+        while True:
+            data = cls.udp.recv(4096)
+            leds = np.frombuffer(data[2:], lamps.LED_DTYPE)
+            assert int.from_bytes(data[:2], "big") == len(leds) == 24 and list(leds["id"]) == list(range(24))
+            cls.frames.append((time.perf_counter(), leds["rgb"].astype(int)))
+
+    def setUp(self):
+        FakeLamp.scene, FakeLamp.pairing = "Cozy Glow", False
+        settings.write(settings.LAMP_FILE, {"ip": LAMP, "token": KEY})
+        self.show = show.Show({**settings.DEFAULTS, "delay": 0, "mode": "pulse"})
+        self.server = PanelServer(self.show, port=0)
+        self.serving = threading.Thread(target=self.server.serve_forever, args=(0.05,))
+        self.serving.start()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.serving.join(5)
+        self.show.close()
+        self.server.server_close()
+
+    def ask(self, method, path, body=None, **headers):
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=12)
+        headers = {"Content-Type": "application/json", **{k.replace("_", "-"): v for k, v in headers.items()}}
+        conn.request(method, path, json.dumps(body or {}) if method == "POST" else None, headers)
+        reply = conn.getresponse()
+        answer = reply.status, reply.read()
+        conn.close()
+        return answer
+
+    def wait_for(self, state, seconds=5):
+        end = time.monotonic() + seconds
+        while self.show.state != state and time.monotonic() < end:
+            time.sleep(0.02)
+        self.assertEqual(self.show.state, state, self.show.message)
+
+    def begin(self):
+        self.ask("POST", "/start")
+        self.wait_for("running")
+
+    def test_only_this_pcs_own_page_is_allowed(self):
+        status, page = self.ask("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertNotIn(b"/*OPTIONS*/", page)
+        self.assertNotIn(KEY.encode(), page)
+        self.assertEqual(self.ask("GET", "/", Host="evil.example")[0], 403)
+        self.assertEqual(self.ask("POST", "/stop", Origin="http://evil.example")[0], 403)
+        self.assertEqual(self.ask("POST", "/stop", Content_Type="text/plain")[0], 403)
+        self.assertEqual(self.ask("POST", "/settings", [1])[0], 404)
+        self.assertEqual(self.ask("GET", "/../lamp.json")[0], 404)
+
+    def test_light_follows_the_beat_by_the_chosen_delay(self):
+        def lag():
+            self.frames.clear()
+            time.sleep(4.2)
+            values = [(t, rgb.max()) for t, rgb in list(self.frames)]
+            hits = [t % 1 * 1000 for (_, a), (t, b) in zip(values, values[1:]) if b - a > 60]
+            self.assertGreaterEqual(len(hits), 3)
+            return float(np.median(hits))
+        self.begin()
+        time.sleep(1.2)
+        early = lag()
+        self.ask("POST", "/settings", {"delay": 150})
+        time.sleep(0.4)
+        late = lag()
+        print(f"\nlight after beat: {early:.0f} ms, with a 150 ms delay {late:.0f} ms")
+        self.assertLess(early, 60)
+        self.assertTrue(110 < late - early < 190)
+
+    def test_settings_change_the_light_live_and_are_saved(self):
+        self.begin()
+        self.ask("POST", "/settings", {"mode": "level", "palette": "blue", "drift": 0})
+        time.sleep(1)
+        self.frames.clear()
+        time.sleep(1.2)
+        seen = np.array([rgb for _, rgb in self.frames])
+        self.assertGreater(seen[:, 0].sum(), seen[:, -1].sum())  # fills from the bottom
+        self.assertGreater(seen[:, 0, 2].sum(), 3 * seen[:, 0, 0].sum())  # blue
+        self.assertEqual(settings.load()["palette"], "blue")
+
+    def test_events(self):
+        self.begin()
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        conn.request("GET", "/events")
+        event = json.loads(conn.getresponse().readline()[6:])
+        conn.close()
+        self.assertEqual((event["state"], len(event["leds"]), len(event["meter"])), ("running", 24, 36))
+        self.assertNotIn(KEY, json.dumps(event))
+
+    def test_scene_comes_back_and_takeover_is_respected(self):
+        self.begin()
+        self.assertEqual(FakeLamp.scene, "*ExtControl*")
+        self.ask("POST", "/stop")
+        self.assertEqual(FakeLamp.scene, "Cozy Glow")
+        self.begin()
+        FakeLamp.scene = "Ocean Breeze"  # someone picks a scene in the app
+        self.wait_for("stopped")
+        self.assertIn("Ocean Breeze", self.show.message)
+        self.assertEqual(FakeLamp.scene, "Ocean Breeze")
+        self.begin()
+        self.assertEqual(self.ask("POST", "/quit")[0], 200)
+        self.serving.join(5)
+        self.assertFalse(self.serving.is_alive())
+        self.assertEqual(FakeLamp.scene, "Ocean Breeze")
+
+    def test_pairing(self):
+        settings.write(settings.LAMP_FILE, {"ip": LAMP, "token": "OLD"})
+        self.ask("POST", "/start")
+        self.wait_for("unpaired")
+        self.assertIn("pair it again", self.show.message)
+        self.ask("POST", "/pair")
+        time.sleep(0.5)
+        self.assertEqual(self.show.state, "pairing")
+        self.ask("POST", "/stop")
+        self.assertEqual(self.show.state, "unpaired")
+        self.ask("POST", "/pair")
+        time.sleep(0.3)
+        FakeLamp.pairing = True  # the person taps Connect to API
+        self.wait_for("running")
+        self.assertEqual(settings.read(settings.LAMP_FILE)["token"], KEY)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lamp control</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='6.5' y='1' width='3' height='12' rx='1.5' fill='%2300b4ff'/><rect x='4' y='13' width='8' height='2' rx='1' fill='%238a93ab'/></svg>">
+<style>
+  :root {
+    color-scheme: dark;
+    --wall: #151a28;
+    --floor: #0f1320;
+    --line: #2b3247;
+    --raised: #1e2436;
+    --text: #e8ebf3;
+    --muted: #9aa3ba;
+    --warn: #ffc46b;
+    --lamp: linear-gradient(#2b3247, #2b3247);
+    --display: Bahnschrift, "Segoe UI Variable Display", "Segoe UI", sans-serif;
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    font-size: 16px;
+    line-height: 1.45;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--wall); color: var(--text);
+    display: grid; grid-template-columns: minmax(250px, 1fr) minmax(0, 50rem) minmax(0, 0.25fr);
+  }
+  p { margin: 0; }
+  button, select { font: inherit; color: inherit; cursor: pointer; border-radius: 10px; }
+  .quiet { background: none; border: 0; box-shadow: inset 0 0 0 1px var(--line); padding: 0.45rem 0.9rem; }
+  .quiet:hover { background: var(--raised); }
+  :focus-visible, label:has(> input.pick:focus-visible) { outline: 3px solid #7fb2ff; outline-offset: 3px; }
+
+  /* The lamp in its corner of the room */
+  .room { position: sticky; top: 0; height: 100vh; background: var(--wall); }
+  .room::before {
+    content: ""; position: absolute; inset: 80% 0 0;
+    background: linear-gradient(90deg, var(--floor) 45%, transparent);
+  }
+  .bar, .glow { position: absolute; left: 50%; bottom: 20%; background: var(--lamp); transform: translateX(-50%); }
+  .bar { width: 14px; height: 66%; border-radius: 7px; }
+  .glow { width: 180px; height: 70%; border-radius: 90px; filter: blur(52px); opacity: 0; mix-blend-mode: screen; }
+  .lit .glow { opacity: 0.65; }
+  .base {
+    position: absolute; left: 50%; bottom: calc(20% - 9px); width: 92px; height: 11px;
+    transform: translateX(-50%); border-radius: 6px; background: #39415a;
+  }
+  .playing {
+    position: absolute; left: 1.5rem; right: 1.5rem; bottom: 1.5rem; margin: 0 auto; max-width: 20rem;
+    display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.15rem 0.8rem; align-items: center;
+  }
+  .playing img { grid-row: span 2; width: 52px; height: 52px; border-radius: 6px; object-fit: cover; }
+  .playing p { grid-column: 2; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.3; }
+  .playing.bare p { grid-column: 1 / -1; text-align: center; }
+  .playing p + p { color: var(--muted); font-size: 0.9rem; }
+
+  /* Controls */
+  main { position: relative; z-index: 1; padding: 0 2rem 3rem 0; min-width: 0; }
+  .top {
+    position: sticky; top: 0; z-index: 3; background: var(--wall); padding: 1.6rem 0 1rem; margin-bottom: 1.4rem;
+    border-bottom: 1px solid var(--line);
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.2rem 1.5rem; align-items: center;
+  }
+  h1 { font: 600 1.7rem/1.15 var(--display); margin: 0; }
+  h2 { font: 600 1.25rem/1.2 var(--display); margin: 0; }
+  .title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 1.6rem; }
+  nav { display: flex; gap: 1.1rem; }
+  nav a { color: var(--muted); text-decoration: none; padding: 0.2rem 0; }
+  nav a:hover { color: var(--text); text-decoration: underline; text-underline-offset: 4px; }
+  .status { grid-column: 1; color: var(--muted); overflow-wrap: anywhere; }
+  .status.warn { color: var(--warn); }
+  .power {
+    grid-column: 2; grid-row: 1 / span 2; min-width: 8rem; padding: 0.7rem 1.4rem;
+    border: 0; background: var(--text); color: #121624; font-weight: 600;
+  }
+  .power.on { background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+  .power:disabled { opacity: 0.55; cursor: default; }
+
+  section { margin-bottom: 2.4rem; scroll-margin-top: 7.6rem; }
+  .heading { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-bottom: 0.9rem; }
+  .heading > :last-child:not(h2) { margin-left: auto; }
+  .bpm { color: var(--muted); font-family: var(--display); font-variant-numeric: tabular-nums; }
+  .meter { display: block; width: 100%; height: 44px; margin-bottom: 1rem; }
+
+  .grid { display: grid; gap: 0.6rem; }
+  .effects { grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
+  .swatches { grid-template-columns: repeat(auto-fill, minmax(8.6rem, 1fr)); }
+  .tile {
+    position: relative; display: block; cursor: pointer; overflow: hidden;
+    background: var(--raised); border-radius: 10px; padding: 0.55rem 0.7rem 0.6rem; line-height: 1.3;
+  }
+  .tile::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--line); pointer-events: none; }
+  .tile:has(:checked)::after { box-shadow: inset 0 0 0 2px var(--text); }
+  .tile:hover { background: #252c41; }
+  .tile.now::after { box-shadow: inset 0 0 0 2px var(--muted); }
+  .pick { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .tile canvas, .tile .art {
+    display: block; width: calc(100% + 1.4rem); height: 56px; margin: -0.55rem -0.7rem 0.5rem;
+    background: #05070c;
+  }
+  .tile .art { background: linear-gradient(90deg, #ff2a00, #ff8a00, #30d158, #00b4ff, #7a3cff, #ff2fa0); }
+  .tile b { font-weight: 600; }
+  .tile small { display: block; color: var(--muted); font-size: 0.82rem; }
+  .strip { display: block; height: 12px; border-radius: 6px; margin-bottom: 0.45rem; }
+  .group { margin: 1.1rem 0 0.5rem; color: var(--muted); font-size: 0.92rem; font-weight: 600; }
+  .special { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  .mix { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-top: 0.7rem; }
+  .stop { position: relative; }
+  .stop input {
+    display: block; width: 46px; height: 46px; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 50%;
+  }
+  .stop input::-webkit-color-swatch-wrapper { padding: 0; }
+  .stop input::-webkit-color-swatch, .stop input::-moz-color-swatch { border: 2px solid var(--line); border-radius: 50%; }
+  .stop button {
+    position: absolute; top: -7px; right: -7px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%;
+    background: var(--text); color: #121624; font-size: 0.95rem; line-height: 1;
+  }
+
+  .dials { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.3rem 2.2rem; }
+  .row { display: grid; grid-template-columns: 1fr auto; align-items: baseline; align-content: start; }
+  .row label { font-weight: 600; }
+  .row output { font-family: var(--display); font-variant-numeric: tabular-nums; }
+  .row input, .row p { grid-column: 1 / -1; }
+  .row p { color: var(--muted); font-size: 0.88rem; }
+  input[type=range] { width: 100%; height: 28px; margin: 0.15rem 0 0; accent-color: var(--text); cursor: pointer; }
+  .extras { display: flex; flex-wrap: wrap; gap: 0.9rem 2.2rem; margin-top: 1.5rem; }
+  .check { display: flex; gap: 0.6rem; align-items: center; cursor: pointer; }
+  .check input { width: 1.15rem; height: 1.15rem; accent-color: var(--text); margin: 0; }
+
+  .pairing { background: var(--raised); border-radius: 12px; padding: 1.4rem 1.5rem; }
+  .pairing ol { margin: 0.8rem 0 1.2rem; padding-left: 1.3rem; display: grid; gap: 0.35rem; }
+  .pairing .power { padding: 0.65rem 1.3rem; }
+
+  footer {
+    border-top: 1px solid var(--line); padding-top: 1.2rem; color: var(--muted); font-size: 0.9rem;
+    display: flex; flex-wrap: wrap; gap: 0.8rem 1.5rem; align-items: center; justify-content: space-between;
+  }
+  footer .quiet { color: var(--text); }
+  body.gone main > :not(.top), body.gone .power, body.gone .playing, body.gone nav { display: none; }
+  body.unpaired .controls { display: none; }
+
+  @media (max-width: 860px) {
+    body { display: block; }
+    section { scroll-margin-top: 13rem; }
+    .room { height: 84px; background: var(--floor); z-index: 4; overflow: hidden; }
+    .room::before, .base, .playing { display: none; }
+    .bar { width: min(82%, 460px); height: 12px; bottom: 36px; }
+    .glow { width: 84%; height: 60px; bottom: 12px; filter: blur(28px); }
+    main { padding: 0 1.1rem 2.5rem; }
+    .top { top: 84px; padding: 0.9rem 0 0.8rem; }
+    .status { font-size: 0.92rem; }
+    .power { min-width: 6.5rem; padding: 0.7rem 1rem; }
+  }
+  @media (max-width: 560px) {
+    .effects { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .swatches { grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); }
+    .dials { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (prefers-reduced-motion: reduce) { .glow { display: none; } }
+  @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+</head>
+<body>
+<div class="room">
+  <div class="glow"></div><div class="base"></div><div class="bar"></div>
+  <div class="playing" id="playing" hidden><img id="cover" alt=""><p id="title"></p><p id="artist"></p></div>
+</div>
+
+<main>
+  <div class="top">
+    <div class="title"><h1>Lamp control</h1>
+      <nav class="controls" aria-label="Sections"><a href="#effect">Effect</a><a href="#colors">Colors</a><a href="#tuning">Tuning</a></nav></div>
+    <p class="status" id="status" role="status">Connecting...</p>
+    <button class="power" id="power" disabled>Start</button>
+  </div>
+
+  <section class="pairing" id="pairing" hidden>
+    <h2>Pair your light</h2>
+    <ol>
+      <li>Open the Nanoleaf app on your phone or PC.</li>
+      <li>Open your light's device settings.</li>
+      <li>Press the button below, then tap Connect to API in the Nanoleaf app.</li>
+    </ol>
+    <button class="power" id="pair">Find my light</button>
+  </section>
+
+  <div class="controls">
+    <section id="effect">
+      <div class="heading"><h2>Effect</h2><span class="bpm" id="bpm"></span><button class="quiet" id="surprise">Surprise me</button></div>
+      <canvas class="meter" id="meter" aria-hidden="true"></canvas>
+      <div class="grid effects" id="effects" role="radiogroup" aria-label="Effect"></div>
+    </section>
+
+    <section id="colors">
+      <div class="heading"><h2>Colors</h2></div>
+      <div role="radiogroup" aria-label="Colors" id="palettes">
+        <div class="grid special" id="special"></div>
+        <div class="mix" id="mix" hidden></div>
+      </div>
+    </section>
+
+    <section id="tuning">
+      <div class="heading"><h2>Tuning</h2><button class="quiet" id="reset">Reset tuning</button></div>
+      <div class="dials" id="dials"></div>
+      <div class="extras">
+        <label class="check"><input type="checkbox" id="idle"> Soft glow when nothing is playing</label>
+        <label class="check"><input type="checkbox" id="flip"> Flip top and bottom</label>
+      </div>
+    </section>
+  </div>
+
+  <footer>
+    <p class="controls">The light show keeps going if you close this tab.</p>
+    <button class="quiet" id="quit">Quit and restore my scene</button>
+  </footer>
+</main>
+
+<script>
+const options = /*OPTIONS*/null;
+const $ = id => document.getElementById(id);
+const make = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+};
+const percent = v => `${Math.round(v * 100)}%`;
+const DIALS = [
+  ["delay", "Light delay", 10, v => `${Math.round(v)} ms`, "Raise it if the light comes before the beat, lower it if it comes after."],
+  ["sensitivity", "Reaction strength", 0.1, percent, "How easily the music sets the light off."],
+  ["brightness", "Brightness", 0.05, percent, "The brightest the lamp gets."],
+  ["smooth", "Smoothness", 0.05, percent, "Raise it for softer light with fewer flashes."],
+  ["spread", "Color spread", 0.05, percent, "How many of the colors show at the same time."],
+  ["drift", "Color movement", 0.05, percent, "How fast the colors travel along the lamp."],
+];
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const narrow = matchMedia("(max-width: 860px)");
+let settings = null, page = null, state = null, song = {}, lastPaint = 0, quitting = false;
+
+const post = (path, body = {}) =>
+  fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+// Dragging a slider fires many events, so send at most one update every 60 ms.
+let pending = {}, timer = null;
+function save(changes) {
+  Object.assign(settings, changes);
+  Object.assign(pending, changes);
+  timer ??= setTimeout(async () => {
+    const sent = pending;
+    pending = {};
+    timer = null;
+    try { await post("/settings", sent); } catch {}
+    if (["palette", "custom", "spread", "drift", "smooth"].some(k => k in sent)) drawPreviews();
+  }, 60);
+}
+
+/* ---- effects ---- */
+function tile(group, key, name, art, hint) {
+  const input = make("input", { type: "radio", className: "pick", name: group, value: key });
+  input.addEventListener("change", () => { save({ [group]: key }); if (group === "palette") showMix(); });
+  return make("label", { className: "tile" }, input, art, make("b", { textContent: name }),
+    ...(hint ? [make("small", { textContent: hint })] : []));
+}
+$("effects").append(tile("mode", "auto", "Auto", make("span", { className: "art" }), "Changes effect to suit the music"));
+for (const [key, e] of Object.entries(options.effects)) {
+  const canvas = make("canvas", { width: options.preview.width, height: options.preview.height });
+  canvas.dataset.effect = key;
+  $("effects").append(tile("mode", key, e.name, canvas, e.hint));
+}
+
+// Each tile shows two seconds of the effect: time runs left to right, the lamp bottom to top.
+let drawing = false, again = false;
+async function drawPreviews() {
+  if (drawing) { again = true; return; }
+  drawing = true;
+  try {
+    const pictures = await (await fetch("/previews")).json();
+    for (const canvas of document.querySelectorAll("canvas[data-effect]")) {
+      const raw = atob(pictures[canvas.dataset.effect]);
+      const image = new ImageData(canvas.width, canvas.height);
+      for (let i = 0, j = 0; i < raw.length; i += 3, j += 4) {
+        image.data[j] = raw.charCodeAt(i);
+        image.data[j + 1] = raw.charCodeAt(i + 1);
+        image.data[j + 2] = raw.charCodeAt(i + 2);
+        image.data[j + 3] = 255;
+      }
+      canvas.getContext("2d").putImageData(image, 0, 0);
+    }
+  } catch {}
+  drawing = false;
+  if (again) { again = false; drawPreviews(); }
+}
+
+/* ---- colors ---- */
+const strip = colours => {
+  const node = make("span", { className: "strip" });
+  paintStrip(node, colours);
+  return node;
+};
+function paintStrip(node, colours) {
+  node.style.background = colours.length > 1 ? `linear-gradient(90deg in oklab, ${colours.join(", ")})` : colours[0];
+}
+const coverStrip = strip(["#39415a"]), mixStrip = strip(options.defaults.custom);
+const coverTile = tile("palette", "cover", "Album cover", coverStrip, "Takes the colors of the current song");
+$("special").append(coverTile, tile("palette", "custom", "Your mix", mixStrip, "Pick up to " + options.maxCustom + " colors"));
+const groups = {};
+for (const [key, p] of Object.entries(options.palettes)) {
+  if (!groups[p.group]) {
+    groups[p.group] = make("div", { className: "grid swatches" });
+    $("palettes").append(make("p", { className: "group", textContent: p.group }), groups[p.group]);
+  }
+  groups[p.group].append(tile("palette", key, p.name, strip(p.swatch)));
+}
+
+function showMix() {
+  const mix = $("mix");
+  mix.hidden = settings.palette !== "custom";
+  paintStrip(mixStrip, settings.custom);
+  const change = custom => { save({ custom }); showMix(); };
+  mix.replaceChildren(...settings.custom.map((colour, i) => {
+    const input = make("input", { type: "color", value: colour });
+    input.setAttribute("aria-label", `Color ${i + 1}`);
+    input.addEventListener("input", () => {
+      settings.custom[i] = input.value;
+      save({ custom: [...settings.custom] });
+      paintStrip(mixStrip, settings.custom);
+    });
+    const stop = make("span", { className: "stop" }, input);
+    if (settings.custom.length > 1) {
+      const remove = make("button", { textContent: "×" });
+      remove.setAttribute("aria-label", `Remove color ${i + 1}`);
+      remove.addEventListener("click", () => change(settings.custom.filter((_, j) => j !== i)));
+      stop.append(remove);
+    }
+    return stop;
+  }));
+  if (settings.custom.length < options.maxCustom) {
+    const add = make("button", { className: "quiet", textContent: "Add color" });
+    add.addEventListener("click", () => {
+      const hue = Math.random() * 360, f = n => {
+        const k = (n + hue / 60) % 6;
+        return Math.round(255 * (1 - Math.max(0, Math.min(k, 4 - k, 1)))).toString(16).padStart(2, "0");
+      };
+      change([...settings.custom, `#${f(5)}${f(3)}${f(1)}`]);
+    });
+    mix.append(add);
+  }
+  const copy = make("select", { className: "quiet" }, make("option", { textContent: "Start from a palette", value: "" }),
+    ...Object.entries(options.palettes).map(([value, p]) => make("option", { value, textContent: p.name })));
+  copy.setAttribute("aria-label", "Start from a palette");
+  copy.addEventListener("change", () => copy.value && change([...options.palettes[copy.value].colours].slice(0, options.maxCustom)));
+  mix.append(copy);
+}
+
+/* ---- tuning ---- */
+for (const [id, name, step, format, help] of DIALS) {
+  const [min, max] = options.limits[id];
+  const input = make("input", { type: "range", id, min, max, step });
+  const output = make("output", { id: `${id}-out` });
+  output.htmlFor = id;
+  input.setAttribute("aria-describedby", `${id}-help`);
+  input.addEventListener("input", () => { output.textContent = format(+input.value); save({ [id]: +input.value }); });
+  $("dials").append(make("div", { className: "row" }, make("label", { htmlFor: id, textContent: name }), output, input,
+    make("p", { id: `${id}-help`, textContent: help })));
+}
+$("flip").addEventListener("change", e => save({ flip: e.target.checked }));
+$("idle").addEventListener("change", e => save({ idle: e.target.checked ? "glow" : "dark" }));
+$("reset").addEventListener("click", () => {
+  const { sensitivity, brightness, smooth, spread, drift } = options.defaults;
+  save({ sensitivity, brightness, smooth, spread, drift });  // the delay was found by ear, so it stays
+  fill();
+});
+$("surprise").addEventListener("click", () => {
+  const other = (list, now) => { const rest = list.filter(k => k !== now); return rest[Math.floor(Math.random() * rest.length)]; };
+  save({ mode: other(Object.keys(options.effects), settings.mode), palette: other(Object.keys(options.palettes), settings.palette) });
+  fill();
+});
+
+function fill() {
+  for (const [id, , , format] of DIALS) {
+    $(id).value = settings[id];
+    $(`${id}-out`).textContent = format(settings[id]);
+  }
+  for (const group of ["mode", "palette"])
+    document.querySelector(`input[name=${group}][value=${settings[group]}]`).checked = true;
+  $("flip").checked = settings.flip;
+  $("idle").checked = settings.idle === "glow";
+  showMix();
+}
+
+/* ---- live view ---- */
+$("power").addEventListener("click", async () => {
+  $("power").disabled = true;
+  try { await post(state === "running" ? "/stop" : "/start"); } catch {}
+  $("power").disabled = false;
+});
+$("pair").addEventListener("click", () => post(state === "pairing" ? "/stop" : "/pair").catch(() => {}));
+$("quit").addEventListener("click", async () => {
+  quitting = true;
+  $("quit").disabled = true;
+  try { await post("/quit"); } catch {}
+  events.close();
+  gone("Closed, and your lamp is back on its scene. Open Start lamp.bat to use it again.");
+});
+
+function say(text, warn = false) {
+  if ($("status").textContent !== text) $("status").textContent = text;
+  $("status").classList.toggle("warn", warn);
+}
+function gone(text) {
+  document.body.classList.add("gone");
+  document.documentElement.style.removeProperty("--lamp");
+  document.body.classList.remove("lit");
+  say(text);
+}
+
+function paint(leds, meter) {
+  const now = performance.now();
+  if (calm.matches && now - lastPaint < 400) return;
+  lastPaint = now;
+  const lit = leds.some(c => c !== "#000000");
+  document.body.classList.toggle("lit", lit);
+  const stops = leds.length > 1 ? leds : [leds[0], leds[0]];
+  document.documentElement.style.setProperty("--lamp", lit
+    ? `linear-gradient(${narrow.matches ? "to right" : "to top"}, ${stops.join(", ")})`
+    : "linear-gradient(#2b3247, #2b3247)");
+
+  const canvas = $("meter"), ratio = devicePixelRatio || 1;
+  const width = Math.round(canvas.clientWidth * ratio), height = Math.round(canvas.clientHeight * ratio);
+  if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+  const ctx = canvas.getContext("2d"), slot = width / meter.length;
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = "#4a5573";
+  meter.forEach((v, i) => {
+    const tall = Math.max(2 * ratio, v / 100 * height);
+    ctx.fillRect(i * slot, height - tall, slot - 3 * ratio, tall);
+  });
+}
+
+function showSong(next) {
+  if (next.version === song.version && next.title === song.title) return;
+  const recolour = next.version !== song.version && settings.palette === "cover";
+  song = next;
+  $("playing").hidden = !song.title;
+  $("playing").classList.toggle("bare", !song.cover);
+  $("title").textContent = $("title").title = song.title;
+  $("artist").textContent = song.artist;
+  $("cover").hidden = !song.cover;
+  if (song.cover) $("cover").src = `/cover?${song.version}`;
+  paintStrip(coverStrip, song.colours || ["#39415a"]);
+  coverTile.querySelector("small").textContent = song.colours ? "Takes the colors of the current song"
+    : "No cover right now, Sunset fills in";
+  if (recolour) drawPreviews();
+}
+
+const events = new EventSource("/events");
+events.onmessage = e => {
+  if (quitting) return;
+  const s = JSON.parse(e.data);
+  if (page && page !== s.page) return location.reload();  // the panel was updated
+  page = s.page;
+  if (!settings) {
+    settings = s.settings;
+    fill();
+    drawPreviews();
+    $("power").disabled = false;
+    document.body.classList.remove("gone");
+  }
+  state = s.state;
+  const on = state === "running", needsPairing = state === "unpaired" || state === "pairing";
+  $("power").textContent = on ? "Stop" : state === "starting" ? "Starting..." : "Start";
+  $("power").classList.toggle("on", on);
+  $("power").hidden = needsPairing;
+  $("pairing").hidden = !needsPairing;
+  document.body.classList.toggle("unpaired", needsPairing);
+  $("quit").textContent = needsPairing ? "Quit" : "Quit and restore my scene";
+  $("pair").textContent = state === "pairing" ? "Stop looking" : "Find my light";
+  if (on) say(s.quiet ? `Nothing is playing on ${s.output}. Put on some music.` : `${s.lamp} is following ${s.output}.`);
+  else if (state === "starting") say("Connecting to the lamp...");
+  else if (state === "pairing") say("Looking for your light. Tap Connect to API now.");
+  else if (s.message) say(s.message, true);
+  else say(needsPairing ? "This PC isn't paired with a light yet." : "Stopped. The lamp is back on its scene.");
+  $("bpm").textContent = on && !s.quiet && s.bpm ? `${s.bpm} BPM` : "";
+  for (const input of document.querySelectorAll("input[name=mode]"))
+    input.parentNode.classList.toggle("now", settings.mode === "auto" && on && input.value === s.effect);
+  showSong(s.song);
+  paint(s.leds, s.meter);
+};
+events.onerror = () => {
+  if (quitting) return;
+  settings = null;
+  gone("The lamp script isn't running. Open Start lamp.bat and this page will reconnect.");
+};
+</script>
+</body>
+</html>
