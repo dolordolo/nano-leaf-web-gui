@@ -1,5 +1,6 @@
 """The control panel: a small web server that only this PC can reach."""
 import base64
+import binascii
 import json
 import sys
 import threading
@@ -7,9 +8,11 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import numpy as np
+
 from . import demo, presets
 from . import settings as store
-from .colour import PALETTES, swatch
+from .colour import PALETTES, from_picture, swatch
 from .effects import EFFECTS
 from .scenes import SCENES
 
@@ -88,7 +91,8 @@ class Panel(BaseHTTPRequestHandler):
 
     def page(self, page):
         """Both pages are the same file. They get their own effects, settings and presets."""
-        effects = {key: {"name": e.name, "hint": e.hint, "still": getattr(e, "still", False)}
+        effects = {key: {"name": e.name, "hint": e.hint, "still": getattr(e, "still", False),
+                         "own": getattr(e, "own_colours", False)}
                    for key, e in (EFFECTS if page == "sound" else SCENES).items()}
         options = {"page": page, "effects": effects,
                    "palettes": {key: {**p, "swatch": swatch(p["colours"])} for key, p in PALETTES.items()},
@@ -160,6 +164,15 @@ class Panel(BaseHTTPRequestHandler):
                 presets.save(self.server.presets)
                 self.server.presets_version += 1
             return self.reply(200, json.dumps(self.presets(page)).encode())
+        elif self.path == "/picture" and isinstance(body, dict):  # a small copy of a picture, only to read its colours
+            try:
+                pixels = base64.b64decode(body.get("pixels", ""), validate=True)
+            except (TypeError, ValueError, binascii.Error):
+                pixels = b""
+            if not pixels or len(pixels) % 3:
+                return self.reply(400)
+            colours = from_picture(np.frombuffer(pixels, np.uint8).reshape(-1, 3) / 255)
+            return self.reply(200, json.dumps({"colours": colours[:store.MAX_CUSTOM]}).encode())
         elif self.path == "/start":
             show.start()
         elif self.path == "/stop":

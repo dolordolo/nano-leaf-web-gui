@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 
 from .analysis import BANDS
+from .colour import STEPS, parse
 from .effects import Effect, Fire, bump, fade
 
 _never = SimpleNamespace(count=0, level=0.0)
@@ -19,6 +20,7 @@ TURN = 2 * np.pi
 class Scene(Effect):
     colour_jump = 0.0
     still = False  # nothing in it moves, so speed makes no difference
+    own_colours = False  # it doesn't use the palette
 
     def __init__(self, leds, seed=None):
         self.time = 0.0
@@ -30,14 +32,6 @@ class Scene(Effect):
 
     def show(self, t, dt, ink):
         raise NotImplementedError
-
-
-class Steady(Scene):
-    name, hint = "Steady", "Your colors, standing still"
-    still = True
-
-    def show(self, t, dt, ink):
-        return ink.paint(ink.spread * self.x - ink.phase)  # without the phase, colours stay where they are
 
 
 class Stream(Scene):
@@ -188,5 +182,79 @@ class Rain(Scene):
         return np.maximum(rgb, (0.75 * ink.paint(1.5 * ink.spread * self.tone) + 0.25) * spread[:, None])
 
 
+class Steady(Scene):
+    """The palette along the lamp. The ones below give it a shape by dimming parts of the lamp."""
+    name, hint = "Steady", "Your colors blended along the lamp"
+    still = True
+
+    def setup(self):
+        light = self.shape(self.x)
+        self.light = (light / light.max() if light.max() > 0 else np.ones(self.n))[:, None]
+
+    def shape(self, x):
+        return np.ones(self.n)
+
+    def show(self, t, dt, ink):
+        return ink.paint(ink.spread * self.x - ink.phase) * self.light  # without the phase, colours stay put
+
+
+class Horizon(Steady):
+    name, hint = "Horizon", "Bright at the bottom, dark at the top"
+
+    def shape(self, x):
+        return 0.01 + (1 - x) ** 2.2
+
+
+class Crown(Steady):
+    name, hint = "Crown", "Bright at the top, like a reading light"
+
+    def shape(self, x):
+        return 0.01 + np.clip((x - 0.45) / 0.35, 0, 1) ** 1.6
+
+
+class Halo(Steady):
+    name, hint = "Halo", "Bright in the middle, dark at the ends"
+
+    def shape(self, x):
+        return 0.01 + bump(x, 0.5, 0.2)
+
+
+class Ends(Steady):
+    name, hint = "Two ends", "Light at the top and bottom only"
+
+    def shape(self, x):
+        return 0.01 + bump(x, 0, 0.17) + bump(x, 1, 0.17)
+
+
+class Beads(Steady):
+    name, hint = "Beads", "Small lights with dark gaps"
+    COUNT = 6
+
+    def shape(self, x):
+        place = (np.arange(self.n) + 0.5) / self.n * self.COUNT % 1
+        return ((place > 0.25) & (place < 0.75)).astype(float)
+
+
+class Blocks(Scene):
+    name, hint = "Blocks", "Your colors in solid bands"
+    still = True
+
+    def show(self, t, dt, ink):
+        bands = max(1, round(2 * ink.spread * ink.count))  # in the middle of the dial, every colour once
+        band = np.arange(self.n) * bands // self.n
+        return ink.paint(band / ink.count - ink.phase + 0.5 / STEPS)
+
+
+class Painted(Scene):
+    name, hint = "Painted", "Paint every light yourself"
+    still = own_colours = True
+
+    def show(self, t, dt, ink):
+        if not ink.painted:
+            return ink.paint(ink.spread * self.x - ink.phase)
+        return parse(ink.painted)[np.arange(self.n) * len(ink.painted) // self.n]
+
+
 SCENES = {cls.__name__.lower(): cls for cls in (
-    Waves, Stream, Breathe, Fade, Northern, Lava, Tide, Fireplace, Comet, Stars, Rain, Steady)}
+    Waves, Stream, Breathe, Fade, Northern, Lava, Tide, Fireplace, Comet, Stars, Rain,
+    Painted, Steady, Blocks, Horizon, Crown, Halo, Ends, Beads)}

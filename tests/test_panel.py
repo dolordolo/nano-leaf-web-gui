@@ -1,4 +1,5 @@
 """The whole program against a simulated lamp on this PC. No real lamp or sound is used."""
+import base64
 import http.client
 import json
 import os
@@ -276,6 +277,16 @@ class Panel(unittest.TestCase):
         self.assertTrue(listening.stop.is_set())  # it stopped listening
         self.ask("POST", "/stop")
         self.assertEqual(FakeLamp.scene, "Cozy Glow")
+
+    def test_colours_from_a_picture(self):
+        picture = np.zeros((48, 48, 3), np.uint8)
+        picture[:24], picture[24:] = (230, 30, 20), (20, 60, 220)
+        status, answer = self.ask("POST", "/picture", {"pixels": base64.b64encode(picture.tobytes()).decode()})
+        colours = [[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in json.loads(answer)["colours"]]
+        self.assertEqual(status, 200)
+        self.assertTrue(any(r > 200 and b < 80 for r, g, b in colours) and any(b > 200 and r < 80 for r, g, b in colours), colours)
+        for wrong in ({}, {"pixels": ""}, {"pixels": "AAA"}, {"pixels": "AAAAAA=="}, {"pixels": 5}, {"pixels": "é"}):
+            self.assertEqual(self.ask("POST", "/picture", wrong)[0], 400, wrong)
 
     def test_events_and_status(self):
         self.begin()

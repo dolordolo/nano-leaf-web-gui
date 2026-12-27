@@ -49,7 +49,23 @@ While the Effects page is in use, the program doesn't open the sound output at a
 | Comet | A comet climbs with a glowing tail |
 | Stars | Stars fade in and out |
 | Rain | Drops fall and splash at the bottom |
-| Steady | Your colors, standing still |
+
+These stand still:
+
+| Effect | What it does |
+| --- | --- |
+| Painted | Paint every light yourself, by dragging over the strip or the lamp picture |
+| Steady | Your colors blended along the lamp |
+| Blocks | Your colors in solid bands. Color spread sets how many |
+| Horizon | Bright at the bottom, dark at the top |
+| Crown | Bright at the top, like a reading light |
+| Halo | Bright in the middle, dark at the ends |
+| Two ends | Light at the top and bottom only |
+| Beads | Small lights with dark gaps |
+
+![Painting the lamp](painted.png)
+
+**From a picture** shrinks the picture in your browser and sends only that small copy to the program on your PC. Nothing goes online.
 
 ## Adding an effect
 

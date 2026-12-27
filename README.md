@@ -5,8 +5,8 @@ A Nanoleaf app that actually reacts to sound in real time. It listens to what Wi
 ![The Sound page](docs/panel.png)
 
 - **Sound page:** 11 effects that follow the music, plus Auto, which picks one to suit it
-- **Effects page:** 12 effects that run by themselves and ignore sound
-- 65 palettes, your own color mix, or the colors of the current album cover
+- **Effects page:** 11 moving and 8 still effects that ignore sound. One of them lets you paint every light yourself
+- 85 palettes, your own color mix, a random one, or colors taken from a picture or the current album cover
 - Your own presets on each page: save an effect with its colors and tuning, and switch with a click or the keys 1 to 9
 - Follows kicks, snares, hi-hats and tempo
 - Adjustable light delay for Bluetooth headphones

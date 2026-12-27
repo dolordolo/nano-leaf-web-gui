@@ -48,6 +48,26 @@ PALETTES = {key: {"group": group, "name": name, "colours": colours.split()} for 
     ("Nature", "coral", "Coral reef", "#ff6a4d #00d5c8 #ff9fb2 #0089ff"),
     ("Nature", "jungle", "Jungle", "#0b8f2a #7dff00 #ffc800"),
     ("Nature", "sunrise", "Sunrise", "#ff4d6d #ff9e2c #ffe08a #7fb8ff"),
+    ("Unusual", "toxic", "Toxic", "#b6ff00 #6a00ff #00ff66"),
+    ("Unusual", "infrared", "Infrared", "#3a00a8 #e6005c #ff9500 #fff3b0"),
+    ("Unusual", "oilslick", "Oil slick", "#7b2cff #00e0a8 #ff3ea5 #2b5bff"),
+    ("Unusual", "ultraviolet", "Ultraviolet", "#4b00ff #b300ff #1a00a8"),
+    ("Unusual", "fireice", "Fire and ice", "#ff3b00 #ffd0a0 #00c8ff"),
+    ("Unusual", "ghost", "Ghost", "#b7fff1 #5b7cff #e9e4ff"),
+    ("Unusual", "terminal", "Terminal", "#00ff41 #007a14 #d8ffe0"),
+    ("Unusual", "siren", "Siren", "#ff0018 #0030ff"),
+    ("Unusual", "bloodmoon", "Blood moon", "#6e000f #ff2b00 #ffb199"),
+    ("Unusual", "nebula", "Nebula", "#ff3fd0 #3b1dff #00ffd5 #ff9a3c"),
+    ("Themes", "christmas", "Christmas", "#ff0f1e #00c23a #ffd27a"),
+    ("Themes", "champagne", "Champagne", "#ffcf6b #fff6e0 #ff9fb8"),
+    ("Themes", "valentine", "Valentine", "#ff0044 #ff5c9a #b1003f"),
+    ("Themes", "halloween", "Halloween", "#ff6a00 #6b00c9 #35ff2e"),
+    ("Themes", "royal", "Royal", "#4b00c8 #ffb21a #b0003a"),
+    ("Themes", "emerald", "Emerald and gold", "#00a86b #00ff9c #ffc83c"),
+    ("Themes", "flamingo", "Flamingo", "#ff5f9e #ffd6c2 #00d1c1"),
+    ("Themes", "bubblegum", "Bubblegum", "#ff6ec7 #7afcff #feff9c"),
+    ("Themes", "duel", "Duel", "#00aaff #ffffff #ff0022"),
+    ("Themes", "popsicle", "Popsicle", "#ff2e4d #ff9d00 #b4f000 #00b7ff"),
     ("Soft", "candle", "Candle", "#ff7a1a #ffb35c #ff8f2e"),
     ("Soft", "cotton", "Cotton candy", "#ff9ad5 #a7c7ff #d7b2ff"),
     ("Soft", "lavender", "Lavender", "#8f6bff #c9b0ff #ff9fe0"),
@@ -138,9 +158,11 @@ class Ink:
         self.table = None
         self.phase = 0.0
         self.spread = 0.35
+        self.count = 1       # how many colours the palette has
+        self.painted = None  # the colours of the lamp the person painted, bottom to top
 
     def use(self, colours, dt):
-        target = gradient(tuple(colours))
+        target, self.count = gradient(tuple(colours)), len(colours)
         if self.table is None:
             self.table = target
         elif self.table is not target:

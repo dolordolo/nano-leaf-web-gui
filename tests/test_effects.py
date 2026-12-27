@@ -79,6 +79,28 @@ class EffectsWithoutSound(unittest.TestCase):
                 light = self.play(mode=mode, seconds=30, speed=1.0).max(axis=2).mean(axis=1)
                 self.assertLess(np.abs(np.diff(light)).max(), 45)
 
+    def test_still_effects(self):
+        whole = lambda **changes: self.play(seconds=1, **changes)[-1].astype(int)
+        dark, light = 12, 200
+        for mode, bright, dim in (("horizon", 0, 23), ("crown", 23, 0), ("halo", 12, 0), ("ends", 0, 12), ("beads", 1, 0)):
+            with self.subTest(mode=mode):
+                lamp = whole(mode=mode, palette="red").max(axis=1)
+                self.assertGreater(lamp[bright], light)
+                self.assertLess(lamp[dim], dark)
+        colours = ["#ff0000", "#00ff00", "#0000ff"]
+        blocks = whole(mode="blocks", palette="custom", custom=colours, spread=0.5)
+        self.assertLess(np.abs(blocks - np.repeat(colour.parse(colours) * 255, 8, axis=0)).max(), 12)
+        self.assertEqual(len(np.unique(whole(mode="blocks", palette="custom", custom=colours, spread=0), axis=0)), 1)
+
+    def test_painted(self):
+        painted = ["#ff0000"] * 12 + ["#000000"] * 11 + ["#0000ff"]
+        for leds in (24, 48, 6, 1):  # a light with another number of LEDs shows the same picture
+            with self.subTest(leds=leds):
+                lamp = self.play(leds, seconds=1, mode="painted", painted=painted, palette="green")[-1]
+                self.assertEqual(lamp[0].tolist(), [255, 0, 0])
+                self.assertEqual(lamp[:, 1].max(), 0)  # the palette plays no part
+        self.assertEqual(self.play(24, seconds=1, mode="painted", painted=painted)[-1][-1].tolist(), [0, 0, 255])
+
     def test_speed(self):
         slow, fast = self.play(mode="fade", speed=0.2), self.play(mode="fade", speed=3.0)
         travel = lambda frames: np.abs(np.diff(frames.astype(int), axis=0)).sum()
@@ -148,6 +170,16 @@ class TwoPages(unittest.TestCase):
         self.assertNotIn("delay", effects)
         self.assertEqual(settings.merged(settings.DEFAULTS, {"mode": "lava"})["mode"], "fusion")
         self.assertEqual(settings.DEFAULTS["effects"]["mode"], "waves")
+
+    def test_only_a_whole_painting_is_taken(self):
+        before = settings.DEFAULTS["effects"]["painted"]
+        self.assertEqual(len(before), settings.SPOTS)
+        for wrong in (["#ff0000"] * 23, ["#ff0000"] * 23 + ["red"], "#ff0000", []):
+            self.assertEqual(settings.merged(settings.DEFAULTS, {"effects": {"painted": wrong}})["effects"]["painted"], before)
+        kept = settings.merged(settings.DEFAULTS, {"effects": {"painted": ["#FF0000"] * 24}, "painted": ["#ff0000"] * 24})
+        self.assertEqual(kept["effects"]["painted"], ["#ff0000"] * 24)
+        self.assertNotIn("painted", kept)  # the Sound page has nothing to paint
+        self.assertEqual(presets.cleaned([{"name": "Old", "mode": "tide"}], "effects")[0]["painted"], before)
 
     def test_presets_of_the_effects_page(self):
         kept = presets.cleaned([{"name": "Calm", "mode": "tide", "speed": 0.5}, {"name": "Odd", "mode": "fusion"}], "effects")

@@ -3,7 +3,7 @@ from . import settings as store
 
 FILE = store.FOLDER / "presets.json"
 KEYS = {"sound": ("mode", "palette", "custom", "sensitivity", "brightness", "smooth", "spread", "drift"),
-        "effects": ("mode", "palette", "custom", "brightness", "speed", "spread", "drift")}
+        "effects": ("mode", "palette", "custom", "brightness", "speed", "spread", "drift", "painted")}
 MOST = 30
 
 

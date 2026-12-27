@@ -2,13 +2,14 @@
 import json
 from pathlib import Path
 
-from .colour import PALETTES, is_colour
+from .colour import PALETTES, is_colour, swatch
 from .effects import EFFECTS
 from .scenes import SCENES
 
 FOLDER = Path(__file__).resolve().parent.parent
 LAMP_FILE = FOLDER / "lamp.json"  # holds the access key, keep it private
 SETTINGS_FILE = FOLDER / "settings.json"
+SPOTS = 24  # places to paint on the lamp, whatever its number of LEDs
 
 DEFAULTS = {
     "source": "sound",      # what drives the lamp: "sound", or "effects" that run by themselves
@@ -32,6 +33,7 @@ DEFAULTS = {
         "speed": 1.0,
         "spread": 0.5,
         "drift": 0.3,
+        "painted": swatch(PALETTES["sunset"]["colours"], SPOTS),  # bottom to top
         "preset": "",
     },
 }
@@ -62,8 +64,8 @@ def merged(settings, changes, choices=CHOICES):
             result[key] = value
         elif key == "preset" and isinstance(value, str):
             result[key] = value[:NAME_LENGTH]
-        elif (key == "custom" and isinstance(value, list) and 1 <= len(value) <= MAX_CUSTOM
-              and all(is_colour(c) for c in value)):
+        elif (key in ("custom", "painted") and isinstance(value, list) and all(is_colour(c) for c in value)
+              and (1 <= len(value) <= MAX_CUSTOM if key == "custom" else len(value) == SPOTS)):
             result[key] = [c.lower() for c in value]
     return result
 

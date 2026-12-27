@@ -49,7 +49,7 @@ class Stage:
         self.time += dt
         ink.use(colours_for(settings, cover), dt)
         pace = dt * settings.get("speed", 1.0)  # only effects without sound have a speed
-        ink.spread = settings["spread"]
+        ink.spread, ink.painted = settings["spread"], settings.get("painted")
         key = self.director.choose(a, dt) if settings["mode"] == "auto" else settings["mode"]
         if key != self.key:
             self._switch(key)
