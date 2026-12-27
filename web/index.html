@@ -282,7 +282,7 @@
     </section>
 
     <section id="effect">
-      <div class="heading"><h2>Effect</h2><span class="bpm" id="bpm" data-sound></span><button class="quiet" id="surprise">Surprise me</button></div>
+      <div class="heading"><h2>Effect</h2><span class="bpm" id="bpm" data-sound></span><div class="actions"><button class="quiet" id="freeze" title="Turns what the lamp shows right now into a painting" hidden>Freeze this moment</button><button class="quiet" id="surprise">Surprise me</button></div></div>
       <canvas class="meter" id="meter" data-sound aria-hidden="true"></canvas>
       <div class="grid effects" id="effects" role="radiogroup" aria-label="Effect"></div>
       <div class="painter" id="painter" hidden>
@@ -700,7 +700,7 @@ function showMix() {
 /* ---- painting ---- */
 const BRUSHES = [["Red", "#ff0a00"], ["Orange", "#ff5a00"], ["Yellow", "#ffd800"], ["Green", "#00ff2a"], ["Cyan", "#00d9ff"], ["Blue", "#0030ff"],
   ["Violet", "#8000ff"], ["Pink", "#ff1f8f"], ["Warm white", "#ffb46b"], ["White", "#fff4ea"], ["Off", "#000000"]];
-let brush = "#ff1f8f", lastSpot = null, paintings = [];
+let brush = "#ff1f8f", lastSpot = null, paintings = [], shown = [];
 const anyColour = make("input", { type: "color", value: brush });
 
 function showPainted() {
@@ -796,6 +796,15 @@ if (view === "effects") {
   })));
   $("paint-palette").addEventListener("click", () =>
     change(along(settings.palette === "custom" ? settings.custom : options.palettes[settings.palette].swatch, settings.painted.length)));
+  // Any moving effect can stand still: its picture of this moment becomes the painting.
+  $("freeze").addEventListener("click", () => {
+    const lamp = settings.flip ? [...shown].reverse() : shown, count = settings.painted.length;
+    keepPainting();
+    save({ mode: "painted", painted: settings.painted.map((_, i) =>  // Painted gets dimmed again, so undo that here
+      hex(rgbOf(lamp[Math.floor((i + 0.5) / count * lamp.length)]).map(v => v / settings.brightness))) });
+    fill();
+    $("painter").scrollIntoView({ block: "center" });
+  });
   $("paint-undo").addEventListener("click", () => { if (paintings.length) setPainted(paintings.pop()); });
 }
 
@@ -1063,7 +1072,11 @@ events.onmessage = e => {
   $("bpm").textContent = on && !s.quiet && s.bpm ? `${s.bpm} BPM` : "";
   for (const input of document.querySelectorAll("input[name=mode]"))
     input.parentNode.classList.toggle("now", settings.mode === "auto" && on && input.value === s.effect);
-  if (view === "effects") $("lamp-canvas").hidden = !on || !options.effects[settings.mode].own;
+  if (view === "effects") {
+    shown = s.leds;
+    $("lamp-canvas").hidden = !on || !options.effects[settings.mode].own;
+    $("freeze").hidden = !on || options.effects[settings.mode].own;
+  }
   watchTest(s);
   showSong(s.song);
   paint(s.leds, s.meter);

@@ -65,6 +65,8 @@ These stand still:
 
 ![Painting the lamp](painted.png)
 
+**Freeze this moment** turns what the lamp shows right now into a painting, so any moving effect can stand still.
+
 **From a picture** shrinks the picture in your browser and sends only that small copy to the program on your PC. Nothing goes online.
 
 ## Adding an effect
