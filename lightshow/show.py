@@ -130,7 +130,7 @@ class Show:
         try:
             scene = lamp.scene()
             if scene.startswith("*"):  # still under live control, for example after a crash
-                scene = config.get("scene", "")
+                scene = lamps.scene_name(config.get("scene"))
             elif scene:
                 store.write(store.LAMP_FILE, {**config, "ip": lamp.ip, "scene": scene})
             leds = self.force_leds or lamp.led_count()

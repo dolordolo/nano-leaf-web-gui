@@ -36,6 +36,8 @@ The light needs firmware newer than 3.0.10 and a **Connect to API** button in it
 | Essentials Permanent Outdoor Lights | NL73K3 |
 | Essentials WiFi A19 bulb | NL75K1 |
 
+A name like `Nanoleaf IML 123` in the app is the light's own name, not its model.
+
 Only the floor lamp has been tested. Wall panels (Shapes, Canvas, Elements, Lines, Light Panels) and lights that connect by Thread or Bluetooth are not supported.
 
 ## Step 2: Check the PC
@@ -52,13 +54,29 @@ Expected: `Microsoft Windows NT 10.0` and more numbers. This is right for Window
 powershell.exe -NoProfile -Command "Test-Path ~\nano-leaf-web-gui"
 ```
 
-If it says `True`, it was downloaded before, so go to step 4. If it says `False`, run:
+If it says `True`, it was downloaded before, so [update it](#if-it-was-downloaded-before). If it says `False`, run:
 
 ```
 powershell.exe -NoProfile -Command "cd ~; Invoke-WebRequest -UseBasicParsing https://github.com/dolordolo/nano-leaf-web-gui/archive/refs/heads/main.zip -OutFile nano-leaf.zip; Expand-Archive nano-leaf.zip . -Force; Rename-Item nano-leaf-web-gui-main nano-leaf-web-gui; Remove-Item nano-leaf.zip; Test-Path '~\nano-leaf-web-gui\Start lamp.bat'"
 ```
 
-Expected: `True`.
+Expected: `True`. Go to step 4.
+
+### If it was downloaded before
+
+This gets the newest version and keeps the pairing, settings and presets. First close the light show, because it would keep using the old version:
+
+```
+powershell.exe -NoProfile -Command "try { Invoke-WebRequest -UseBasicParsing -Method Post -ContentType application/json -Body '{}' http://127.0.0.1:47824/quit | Out-Null; Start-Sleep 3; 'closed' } catch { 'not running' }"
+```
+
+Expected: `closed` or `not running`. Then update:
+
+```
+powershell.exe -NoProfile -Command "Set-Variable ErrorActionPreference Stop; cd ~; Invoke-WebRequest -UseBasicParsing https://github.com/dolordolo/nano-leaf-web-gui/archive/refs/heads/main.zip -OutFile nano-leaf.zip; Expand-Archive nano-leaf.zip . -Force; Copy-Item nano-leaf-web-gui-main\* nano-leaf-web-gui -Recurse -Force; Remove-Item nano-leaf-web-gui-main -Recurse -Force; Remove-Item nano-leaf.zip; 'OK: updated'"
+```
+
+Expected: `OK: updated`. Go on with step 4, even if it was installed before.
 
 ## Step 4: Install
 
@@ -143,7 +161,16 @@ You're done. Say what you installed: the `nano-leaf-web-gui` and `lamp-audio-ven
 | "Couldn't find the lamp" | Check that the light has power and is on the same network, then press **Start** on the page |
 | `"music_playing": false` while a song plays | `listening_to` shows which output it follows. In Windows sound settings, pick the output they are using, then wait 10 seconds |
 | "The lamp was switched to ..." | Someone picked a scene in the Nanoleaf app. Press **Start** on the page |
-| Anything else | Tell the person exactly what the message says, and suggest they send it to whoever gave them this guide |
+| "'dict' object has no attribute 'startswith'" | This is an old version. [Update it](#if-it-was-downloaded-before), then do steps 4 and 5. The light doesn't need pairing again |
+| Anything else, or the light stays dark or looks wrong | Run the [command below](#what-the-light-answers). Tell the person exactly what the message and the command say, and suggest they send both to whoever gave them this guide |
+
+### What the light answers
+
+```
+powershell.exe -NoProfile -Command "cd ~\nano-leaf-web-gui; & ~\lamp-audio-venv\Scripts\python.exe -m lightshow lamp"
+```
+
+It shows the light's model, firmware, LED count and scene. It changes nothing, and it leaves out the access key, the serial number and the network address, so the text is safe to send.
 
 ## Remove it
 

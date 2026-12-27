@@ -4,12 +4,15 @@
   python -m lightshow run      light show without the panel, Ctrl+C to stop
   python -m lightshow pair     get an access key without the panel
   python -m lightshow check    show what the PC audio looks like, no lamp needed
+  python -m lightshow lamp     show what the lamp answers, safe to send to someone who helps
 """
 import argparse
+import json
 import sys
 import time
 import webbrowser
 
+from . import lamp as lamps
 from . import settings as store
 from .analysis import Analyser
 from .audio import Loopback
@@ -79,10 +82,22 @@ def check(args, show_settings):
     audio.close()
 
 
+def lamp(args, show_settings):
+    config = store.read(store.LAMP_FILE)
+    if not config.get("ip") or not config.get("token"):
+        sys.exit("Not paired yet. Run: python -m lightshow pair")
+    try:
+        print(json.dumps(lamps.report(config), indent=1))
+    except (lamps.Problem, lamps.LampError) as err:
+        sys.exit(str(err))
+    except Exception as err:  # its text can hold the address or the access key
+        sys.exit(f"Couldn't read the lamp: {type(err).__name__}")
+
+
 def main():
     parser = argparse.ArgumentParser(prog="python -m lightshow", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", nargs="?", default="gui", choices=("gui", "run", "pair", "check"))
+    parser.add_argument("command", nargs="?", default="gui", choices=("gui", "run", "pair", "check", "lamp"))
     parser.add_argument("--ip", help="lamp address, if pairing can't find it by itself")
     parser.add_argument("--mode", choices=sorted(store.CHOICES["mode"]))
     parser.add_argument("--palette", metavar="NAME", choices=sorted(store.CHOICES["palette"]))
@@ -97,7 +112,7 @@ def main():
     typed = {key: getattr(args, key) for key in store.DEFAULTS if getattr(args, key, None) is not None}
     if args.command != "gui":
         typed["source"] = "sound"
-    {"gui": gui, "run": run, "pair": run, "check": check}[args.command](args, store.load(typed))
+    {"gui": gui, "run": run, "pair": run, "check": check, "lamp": lamp}[args.command](args, store.load(typed))
 
 
 if __name__ == "__main__":

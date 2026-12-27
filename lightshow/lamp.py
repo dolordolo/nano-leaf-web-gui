@@ -1,6 +1,7 @@
 """Talks to the lamp: pairing, settings over HTTP and live frames over UDP."""
 import http.client
 import json
+import re
 import socket
 import struct
 import time
@@ -54,6 +55,16 @@ def request(ip, method, path, body=None, timeout=3):
         conn.close()
 
 
+def scene_name(answer):
+    """The scene in an answer, or "" if it holds no name.
+
+    Firmware 5.2 wraps the plain text that older firmware sends in an object: {"select": "Cozy Glow"}.
+    """
+    if isinstance(answer, dict):
+        answer = answer.get("select", answer.get("animName"))
+    return answer if isinstance(answer, str) else ""
+
+
 def packets(rgb):
     """Encode an (N, 3) uint8 array as stream control packets with no fade time."""
     leds = np.zeros(len(rgb), LED_DTYPE)
@@ -72,15 +83,35 @@ class Lamp:
     def _call(self, method, path, body=None):
         return request(self.ip, method, f"{self.token}/{path}", body)
 
+    def _ask(self, path):
+        """What the lamp answers, or None if its firmware has nothing readable there."""
+        try:
+            return self._call("GET", path)
+        except ValueError:
+            return None
+        except LampError as err:
+            if err.status != 404:
+                raise
+            return None
+
     def info(self):
-        return self._call("GET", "") or {}
+        info = self._call("GET", "")
+        return info if isinstance(info, dict) else {}
 
     def led_count(self):
-        return (self._call("GET", "length") or {}).get("numLEDs") or 1
+        answer = self._ask("length")
+        count = answer.get("numLEDs") if isinstance(answer, dict) else answer
+        if not isinstance(count, int) or count < 1:
+            raise Problem("The lamp didn't say how many LEDs it has. "
+                          "Update its firmware in the Nanoleaf app, then press Start again.")
+        return count
 
     def scene(self):
-        """Name of the current scene. It starts with * while a program controls the lamp live."""
-        return self._call("GET", "effects/select") or ""
+        """Name of the current scene, or "" if the lamp names none.
+
+        While a program controls the lamp live, the name starts with * or is empty, depending on the firmware.
+        """
+        return scene_name(self._ask("effects/select"))
 
     def show_scene(self, name):
         self._call("PUT", "effects", {"select": name})
@@ -159,7 +190,45 @@ def pair(addresses, wait, cancelled=lambda: False):
                 reply = request(ip, "POST", "new")
             except NETWORK_ERRORS:
                 continue
-            if reply and reply.get("auth_token"):
+            if isinstance(reply, dict) and reply.get("auth_token"):
                 return {"ip": ip, "token": reply["auth_token"]}
         time.sleep(0.8)
     return None
+
+
+# ---------------------------------------------------------------- asking for help
+
+PUBLIC = {"model", "firmwareVersion", "hardwareVersion", "manufacturer"}
+PRIVATE_LABEL = re.compile("serial|token|key|mac|addr|host|ssid|id$", re.IGNORECASE)
+ADDRESS = r"(?:\d{1,3}\.){3}\d{1,3}|(?:[0-9a-f]{0,4}[:-]){4,}[0-9a-f]{0,4}|\b[0-9a-f]{12}\b"
+
+
+def _hide(answer, private):
+    """The same answer without what matches private."""
+    if isinstance(answer, dict):
+        return {private.sub("(hidden)", key): "(hidden)" if PRIVATE_LABEL.search(key) else _hide(value, private)
+                for key, value in answer.items()}
+    if isinstance(answer, list):
+        return [_hide(value, private) for value in answer]
+    return private.sub("(hidden)", answer) if isinstance(answer, str) else answer
+
+
+def report(config):
+    """What the lamp answers, to send to someone who helps. It only reads, and hides whose lamp it is."""
+    lamp, info = connect(config, lambda new: None)
+
+    def raw(path):
+        try:
+            return lamp._call("GET", path)
+        except LampError as err:
+            return str(err)
+        except NETWORK_ERRORS as err:  # text that isn't JSON, or only the kind of error, whose text can hold the key
+            return getattr(err, "doc", type(err).__name__)
+
+    answers = {"length": raw("length"), "scene": raw("effects/select")}
+    lamp.close()
+    known = {value for key, value in info.items() if key not in PUBLIC and value and isinstance(value, str)}
+    known |= {config["token"], config["ip"], lamp.ip}
+    private = "|".join([*map(re.escape, sorted(known, key=len, reverse=True)), ADDRESS])
+    return {"model": info.get("model"), "firmware": info.get("firmwareVersion"),
+            **_hide(answers, re.compile(private, re.IGNORECASE))}

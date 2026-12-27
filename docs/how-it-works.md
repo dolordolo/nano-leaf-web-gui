@@ -80,6 +80,7 @@ The Python environment is in `%USERPROFILE%\lamp-audio-venv`. In PowerShell, fro
 ```powershell
 & "$env:USERPROFILE\lamp-audio-venv\Scripts\python.exe" -m lightshow run --mode fusion --palette sunset
 & "$env:USERPROFILE\lamp-audio-venv\Scripts\python.exe" -m lightshow check
+& "$env:USERPROFILE\lamp-audio-venv\Scripts\python.exe" -m lightshow lamp
 & "$env:USERPROFILE\lamp-audio-venv\Scripts\python.exe" -m lightshow --help
 ```
 

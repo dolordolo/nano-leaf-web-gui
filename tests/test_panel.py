@@ -1,6 +1,8 @@
 """The whole program against a simulated lamp on this PC. No real lamp or sound is used."""
 import base64
+import contextlib
 import http.client
+import io
 import json
 import os
 import socket
@@ -8,22 +10,28 @@ import tempfile
 import threading
 import time
 import unittest
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
+from lightshow import __main__ as commands
 from lightshow import lamp as lamps
 from lightshow import presets, settings, show
 from lightshow.audio import FFT_SIZE, Loopback
 from lightshow.server import PanelServer
 
 KEY = "TEST-KEY"
+SERIAL = "N00X00TEST"
 LAMP = f"127.7.{os.getpid() // 250 % 250}.{os.getpid() % 250 + 1}"  # its own address, so test runs can overlap
 
 
 class FakeLamp(BaseHTTPRequestHandler):
     scene, pairing = "Cozy Glow", False
+    answers = {}  # what this firmware answers instead, by the end of the path. A function gets the scene
+    changes = []  # everything but GET requests
 
     def log_message(self, *args):
         pass
@@ -31,19 +39,28 @@ class FakeLamp(BaseHTTPRequestHandler):
     def go(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or "{}")
         status, out = 200, None
+        special = next((end for end in FakeLamp.answers if self.path.endswith(end)), None)
+        if self.command != "GET":
+            FakeLamp.changes.append(body)
         if self.path == "/api/v1/new":
             status, out = (200, {"auth_token": KEY}) if FakeLamp.pairing else (403, None)
         elif f"/{KEY}/" not in self.path:
             status = 401
+        elif self.command == "GET" and special:
+            out = FakeLamp.answers[special]
+            out = out(FakeLamp.scene) if callable(out) else out
+            if isinstance(out, HTTPStatus):
+                status, out = out, None
         elif self.path.endswith("/effects/select"):
             out = FakeLamp.scene
         elif self.path.endswith("/length"):
             out = {"numLEDs": 24}
         elif self.command == "GET":
-            out = {"name": "Fake lamp"}
+            out = {"name": "Fake lamp", "serialNo": SERIAL, "manufacturer": "Nanoleaf", "firmwareVersion": "5.2.0",
+                   "model": "NL00K0"}
         else:
             status, FakeLamp.scene = 204, body.get("select", "*ExtControl*")
-        raw = json.dumps(out).encode() if out is not None else b""
+        raw = out if isinstance(out, bytes) else json.dumps(out).encode() if out is not None else b""
         self.send_response(status)
         if status != 204:
             self.send_header("Content-Length", str(len(raw)))
@@ -51,6 +68,11 @@ class FakeLamp(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     do_GET = do_PUT = do_POST = go
+
+
+def wrapped(scene):
+    """Firmware 5.2 sends an object, with an empty name while a program controls the lamp live."""
+    return {"select": "" if scene.startswith("*") else scene}
 
 
 class Drum(Loopback):
@@ -112,6 +134,7 @@ class Panel(unittest.TestCase):
 
     def setUp(self):
         FakeLamp.scene, FakeLamp.pairing = "Cozy Glow", False
+        FakeLamp.answers, FakeLamp.changes = {}, []
         settings.write(settings.LAMP_FILE, {"ip": LAMP, "token": KEY})
         self.show = show.Show({**settings.DEFAULTS, "delay": 0, "mode": "pulse"})
         self.server = PanelServer(self.show, port=0)
@@ -335,6 +358,107 @@ class Panel(unittest.TestCase):
         self.serving.join(5)
         self.assertFalse(self.serving.is_alive())
         self.assertEqual(FakeLamp.scene, "Ocean Breeze")
+
+    def test_scene_in_an_object(self):
+        """The same as above on newer firmware, which used to stop the show before it began."""
+        FakeLamp.answers = {"/effects/select": wrapped}
+        self.begin()
+        time.sleep(3.5)  # long enough to look for a takeover
+        self.assertEqual((self.show.state, self.show.message), ("running", ""))
+        self.ask("POST", "/stop")
+        self.assertEqual(FakeLamp.scene, "Cozy Glow")
+        self.assertEqual(settings.read(settings.LAMP_FILE)["scene"], "Cozy Glow")
+        self.begin()
+        FakeLamp.scene = "Ocean Breeze"
+        self.wait_for("stopped")
+        self.assertEqual(self.show.message, "The lamp was switched to Ocean Breeze. Press Start to take it back.")
+        self.assertEqual(FakeLamp.scene, "Ocean Breeze")
+
+    def test_scene_without_a_name(self):
+        """The show runs anyway, isn't taken for a takeover, and ends in warm white."""
+        for answer in ({"select": ""}, {"select": None}, {"select": {"id": 3}}, {"mode": "Cozy Glow"}, {}, [],
+                       ["Cozy Glow"], 7, True, None, b"Cozy Glow", b"\xff", HTTPStatus.NOT_FOUND):
+            with self.subTest(answer=answer):
+                FakeLamp.answers, FakeLamp.changes = {"/effects/select": answer}, []
+                self.begin()
+                done = mock.Mock(**{"wait.side_effect": [False, False, True], "is_set.return_value": False})
+                lamp = lamps.Lamp(LAMP, KEY)
+                self.show._watch(lamp, done)
+                lamp.close()
+                self.assertEqual((done.wait.call_count, self.show.taken_over), (3, False))
+                self.ask("POST", "/stop")
+                self.assertEqual((self.show.state, self.show.message), ("stopped", ""))
+                time.sleep(0.05)
+                self.assertTrue((self.frames[-1][1] == lamps.WARM_WHITE).all())
+                self.assertEqual([list(change) for change in FakeLamp.changes], [["write"]])  # no scene was picked
+                self.assertNotIn("scene", settings.read(settings.LAMP_FILE))
+
+    def test_saved_scene_after_a_crash(self):
+        """The lamp is still under live control, so the scene comes from lamp.json, if that makes sense."""
+        for saved, picked in (("Cozy Glow", ["Cozy Glow"]), ({"select": "Cozy Glow"}, ["Cozy Glow"]),
+                              ({"mode": 1}, []), (["Cozy Glow"], []), (5, []), (None, []), ("", [])):
+            with self.subTest(saved=saved):
+                FakeLamp.scene, FakeLamp.changes = "*ExtControl*", []
+                settings.write(settings.LAMP_FILE, {"ip": LAMP, "token": KEY, "scene": saved})
+                self.begin()
+                self.ask("POST", "/stop")
+                self.assertEqual((self.show.state, self.show.message), ("stopped", ""))
+                self.assertEqual([change["select"] for change in FakeLamp.changes if "select" in change], picked)
+
+    def test_other_answers(self):
+        for answer in ({}, {"numLEDs": 0}, {"numLEDs": "24"}, [24], "24", None, b"24 LEDs", HTTPStatus.NOT_FOUND):
+            with self.subTest(length=answer):  # never one lit LED without a word
+                FakeLamp.answers = {"/length": answer}
+                self.ask("POST", "/start")
+                self.wait_for("error")
+                self.assertIn("how many LEDs", self.show.message)
+        self.assertEqual(FakeLamp.changes, [])
+        FakeLamp.answers = {f"/{KEY}/": ["Fake lamp"], "/length": 24}
+        self.begin()
+        self.assertEqual((self.show.lamp, len(self.show.frame)), ("Lamp", 24))
+        with mock.patch.object(lamps, "request", side_effect=[["no lamp"], "no lamp", {"auth_token": KEY}]):
+            self.assertEqual(lamps.pair(["a", "b", "c"], 5), {"ip": "c", "token": KEY})
+
+    def test_what_the_lamp_answers(self):
+        """The text people send to someone who helps. It must not tell whose lamp it is."""
+        def output():
+            text = io.StringIO()
+            with mock.patch("sys.argv", ["lightshow", "lamp"]), contextlib.redirect_stdout(text):
+                try:
+                    commands.main()
+                except SystemExit as stop:
+                    print(stop)
+            for private in (KEY, LAMP, SERIAL, "Fake lamp", "02:00:00:aa:bb:cc", "020000AABBCC", "fe80::", "secret"):
+                self.assertNotIn(private.lower(), text.getvalue().lower())
+            return text.getvalue()
+
+        self.assertEqual(json.loads(output()), {"model": "NL00K0", "firmware": "5.2.0", "length": {"numLEDs": 24},
+                                                "scene": "Cozy Glow"})
+        FakeLamp.answers = {"/effects/select": wrapped}
+        self.assertEqual(json.loads(output())["scene"], {"select": "Cozy Glow"})
+        FakeLamp.answers = {"/length": HTTPStatus.NOT_FOUND, "/effects/select": {
+            "select": f"Fake LAMP {KEY} {SERIAL.lower()} http://{LAMP}:16021", KEY: 1, "deviceId": "secret",
+            "wifi": [{"mac": "secret", "is": "02:00:00:AA:BB:CC 020000aabbcc fe80::1:2:3:4"}], "animType": "plugin"}}
+        answer = json.loads(output())
+        self.assertIn("404", answer["length"])
+        self.assertEqual(answer["scene"]["animType"], "plugin")
+        self.assertEqual(answer["scene"]["deviceId"], "(hidden)")
+        FakeLamp.answers = {"/effects/select": f"Cozy Glow, {KEY}".encode()}  # not JSON
+        self.assertEqual(json.loads(output())["scene"], "Cozy Glow, (hidden)")
+
+        for config in ({}, {"ip": LAMP, "token": "secret"}, {"ip": LAMP, "token": f"{KEY} secret"},
+                       {"ip": 5, "token": KEY}):
+            with self.subTest(config=config):
+                settings.write(settings.LAMP_FILE, config)
+                self.assertNotIn("{", output())
+        lamps.neighbours, normal = lambda ip: [], lamps.neighbours
+        self.addCleanup(setattr, lamps, "neighbours", normal)
+        settings.write(settings.LAMP_FILE, {"ip": "127.0.0.2", "token": KEY})
+        self.assertIn("Couldn't find the lamp", output())
+        lamps.neighbours = normal  # the router gave the lamp a new address
+        self.assertEqual(json.loads(output())["model"], "NL00K0")
+        self.assertEqual(settings.read(settings.LAMP_FILE)["ip"], "127.0.0.2")  # it changes nothing
+        self.assertEqual(FakeLamp.changes, [])
 
     def test_pairing(self):
         settings.write(settings.LAMP_FILE, {"ip": LAMP, "token": "OLD"})
