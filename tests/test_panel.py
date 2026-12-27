@@ -171,6 +171,29 @@ class Panel(unittest.TestCase):
         self.assertLess(early, 60)
         self.assertTrue(110 < late - early < 190)
 
+    def test_delay_test(self):
+        """Only white flashes on the kicks, whatever is set, and back to normal if the page goes away."""
+        self.ask("POST", "/settings", {"mode": "aurora", "palette": "blue", "brightness": 0.1, "smooth": 1, "delay": 40})
+        self.begin()
+        time.sleep(1.2)
+        end = time.monotonic() + 4.2
+        self.ask("POST", "/test", {"on": True})
+        time.sleep(0.6)
+        self.frames.clear()
+        while time.monotonic() < end:
+            self.ask("POST", "/test", {"on": True})
+            time.sleep(0.5)
+        values = [(t % 1, rgb) for t, rgb in list(self.frames)]
+        lit = [t for t, rgb in values if rgb.max() > 200]
+        self.assertTrue(all(0.04 < t < 0.25 for t in lit) and len(lit) >= 6, lit)
+        self.assertGreater(min(rgb.min() for _, rgb in values if rgb.max() > 200), 170)  # white, not blue
+        self.assertEqual(max(rgb.max() for t, rgb in values if 0.45 < t < 0.98), 0)  # dark in between
+        self.assertEqual(self.show.settings["mode"], "aurora")
+        time.sleep(3.6)  # the page stopped asking
+        self.frames.clear()
+        time.sleep(1)
+        self.assertLess(max(rgb.max() for _, rgb in list(self.frames)), 40)
+
     def test_settings_change_the_light_live_and_are_saved(self):
         self.begin()
         self.ask("POST", "/settings", {"mode": "level", "palette": "blue", "drift": 0})

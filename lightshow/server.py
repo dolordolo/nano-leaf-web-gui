@@ -152,6 +152,8 @@ class Panel(BaseHTTPRequestHandler):
             show.start()
         elif self.path == "/stop":
             show.stop()
+        elif self.path == "/test" and isinstance(body, dict):
+            show.test_delay(body.get("on") is True)
         elif self.path == "/pair":
             show.pair()
         elif self.path == "/quit":

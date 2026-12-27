@@ -11,7 +11,7 @@ from .analysis import BANDS, Analyser
 from .audio import Loopback
 from .lamp import NETWORK_ERRORS, WARM_WHITE, LampError, Problem
 from .media import NowPlaying
-from .stage import Stage
+from .stage import DELAY_TEST, Stage
 
 
 class Show:
@@ -28,6 +28,7 @@ class Show:
         self.message = ""
         self.lamp = self.output = ""
         self.song = NowPlaying()
+        self.test_until = 0.0
         self._rest()
         self.frames = self.beats = 0
 
@@ -48,6 +49,14 @@ class Show:
             self.stopping.set()
             if self.thread:
                 self.thread.join(10)
+
+    def test_delay(self, on):
+        """Flash white on every kick. The panel repeats this while its test is open, so it can't get stuck."""
+        self.test_until = time.perf_counter() + 3 if on else 0.0
+
+    @property
+    def testing(self):
+        return time.perf_counter() < self.test_until
 
     def close(self):
         self.stop()
@@ -173,7 +182,7 @@ class Show:
                 except (OSError, LookupError):
                     self.output = "nothing, Windows has no sound output"
 
-            settings = self.settings
+            settings = {**self.settings, **DELAY_TEST} if self.testing else self.settings
             analyser.sensitivity = settings["sensitivity"]
             analyser.advance(audio.windows(now))
             waiting.append((now, stage.draw(analyser, dt, settings, self.song.colours, quiet),

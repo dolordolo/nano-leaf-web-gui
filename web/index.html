@@ -149,6 +149,22 @@
   .row input, .row p { grid-column: 1 / -1; }
   .row p { color: var(--muted); font-size: 0.88rem; }
   input[type=range] { width: 100%; height: 28px; margin: 0.15rem 0 0; accent-color: var(--text); cursor: pointer; }
+  .row .quiet { justify-self: start; margin-top: 0.6rem; font-size: 0.92rem; }
+  .row .quiet:disabled { opacity: 0.45; cursor: default; }
+  dialog {
+    width: min(31rem, calc(100% - 2rem)); padding: 1.6rem 1.7rem; border: 1px solid var(--line); border-radius: 14px;
+    background: var(--raised); color: var(--text);
+  }
+  dialog::backdrop { background: rgb(8 10 18 / 0.72); }
+  dialog p { margin-top: 0.7rem; }
+  .now-delay { font: 600 2.6rem/1 var(--display); font-variant-numeric: tabular-nums; margin-top: 1.3rem; }
+  .question { font-weight: 600; margin-top: 1.4rem; }
+  .answers { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-top: 0.6rem; }
+  .answers button { padding: 0.7rem 0.8rem; background: var(--wall); }
+  .answers small { display: block; color: var(--muted); font-size: 0.82rem; }
+  .test-note { color: var(--warn); min-height: 1.45em; }
+  dialog .actions { margin-top: 1.1rem; }
+  dialog .solid { padding: 0.6rem 1.2rem; }
   .extras { display: flex; flex-wrap: wrap; gap: 0.9rem 2.2rem; margin-top: 1.5rem; }
   .check { display: flex; gap: 0.6rem; align-items: center; cursor: pointer; }
   .check input { width: 1.15rem; height: 1.15rem; accent-color: var(--text); margin: 0; }
@@ -260,6 +276,20 @@
     <button class="quiet" id="quit">Quit and restore my scene</button>
   </footer>
 </main>
+
+<dialog id="delay-test" aria-labelledby="test-title">
+  <h2 id="test-title">Delay test</h2>
+  <p>Pause your music, then watch the lamp, not the screen. It flashes white on every kick you hear.</p>
+  <p class="now-delay" id="test-value" aria-live="polite"></p>
+  <input type="range" id="test-delay" aria-label="Light delay">
+  <p class="question">Which one comes first?</p>
+  <div class="answers">
+    <button class="quiet" id="flash-first">The flash<small>Adds 10 ms</small></button>
+    <button class="quiet" id="kick-first">The kick<small>Takes off 10 ms</small></button>
+  </div>
+  <p class="test-note" id="test-note" role="status"></p>
+  <div class="actions"><button class="solid" id="test-keep"></button><button class="quiet" id="test-cancel">Cancel</button></div>
+</dialog>
 
 <script>
 const options = /*OPTIONS*/null;
@@ -476,7 +506,7 @@ for (const [id, by] of [["preset-left", -1], ["preset-right", 1]]) $(id).addEven
   storePresets(list);
 });
 document.addEventListener("keydown", e => {
-  if (e.ctrlKey || e.altKey || e.metaKey || !settings) return;
+  if (e.ctrlKey || e.altKey || e.metaKey || !settings || test) return;
   if (e.target.closest?.("input:not([type=radio], [type=range], [type=checkbox]), select")) return;  // typing
   const preset = /^[1-9]$/.test(e.key) && presets[e.key - 1];
   if (preset && !document.body.classList.contains("unpaired")) usePreset(preset);
@@ -554,6 +584,80 @@ for (const [id, name, step, format, help] of DIALS) {
   $("dials").append(make("div", { className: "row" }, make("label", { htmlFor: id, textContent: name }), output, input,
     make("p", { id: `${id}-help`, textContent: help })));
 }
+const testButton = make("button", { className: "quiet", id: "test-open", textContent: "Test delay", disabled: true });
+$("delay").parentNode.append(testButton);
+
+/* ---- delay test ---- */
+// The kick goes out through Windows like any music, so the light takes its usual route.
+function kickSound(rate) {
+  const sound = new Float32Array(rate);  // one second, played in a loop
+  for (let i = 0; i < rate; i++) {
+    const t = i / rate;
+    const drum = Math.sin(2 * Math.PI * (50 * t + 3 * (1 - Math.exp(-t / 0.03)))) * Math.exp(-t / 0.08);
+    const click = (Math.random() * 2 - 1) * Math.exp(-t / 0.002);  // a sharp start is easier to time by ear
+    sound[i] = 0.75 * drum + 0.2 * click;
+  }
+  return sound;
+}
+let test = null;
+const askTest = on => post("/test", { on }).catch(() => {});
+function setDelay(value) {
+  const [min, max] = options.limits.delay;
+  const next = Math.min(max, Math.max(min, value));
+  if (next !== settings.delay) save({ delay: next });
+  fill();
+  showTest(value < min ? "The light can't come any earlier than this." : value > max ? "This is the longest delay." : "");
+}
+function showTest(text) {
+  $("test-value").textContent = `${Math.round(settings.delay)} ms`;
+  $("test-delay").value = settings.delay;
+  $("test-keep").textContent = `They match, keep ${Math.round(settings.delay)} ms`;
+  if (text !== undefined) { $("test-note").textContent = text; test.limit = text !== ""; }
+}
+function startTest() {
+  const audio = new AudioContext(), source = audio.createBufferSource(), sound = kickSound(audio.sampleRate);
+  const buffer = audio.createBuffer(1, sound.length, audio.sampleRate);
+  buffer.copyToChannel(sound, 0);  // before it's handed over: Firefox plays what was in it at that moment
+  source.buffer = buffer;
+  source.loop = true;
+  const volume = audio.createGain(), begin = audio.currentTime + 0.6;  // starts soft, in case headphones are turned up
+  volume.gain.setValueAtTime(0.06, begin);
+  volume.gain.linearRampToValueAtTime(0.35, begin + 5);
+  source.connect(volume).connect(audio.destination);
+  source.start(begin);
+  audio.resume();
+  test = { audio, before: settings.delay, began: performance.now(), beat: setInterval(() => askTest(true), 1000), limit: false };
+  askTest(true);
+  showTest("");
+  $("delay-test").showModal();
+}
+function endTest(keep) {
+  if (!test) return;
+  const { audio, before, beat } = test;
+  test = null;
+  clearInterval(beat);
+  audio.close();
+  askTest(false);
+  if (!keep && settings) { save({ delay: before }); fill(); }
+  $("delay-test").close();
+}
+function watchTest(s) {
+  $("test-open").disabled = s.state !== "running";
+  if (!test) return;
+  if (s.state !== "running") return endTest(true);
+  if (test.limit || performance.now() - test.began < 4000) return;
+  const text = s.quiet ? `The lamp can't hear the kick. It listens to ${s.output}, so this browser has to play there too.` : "";
+  if ($("test-note").textContent !== text) $("test-note").textContent = text;
+}
+Object.assign($("test-delay"), { min: options.limits.delay[0], max: options.limits.delay[1], step: 10 });
+$("test-delay").addEventListener("input", e => setDelay(+e.target.value));
+$("flash-first").addEventListener("click", () => setDelay(settings.delay + 10));
+$("kick-first").addEventListener("click", () => setDelay(settings.delay - 10));
+$("test-open").addEventListener("click", startTest);
+$("test-keep").addEventListener("click", () => endTest(true));
+$("test-cancel").addEventListener("click", () => endTest(false));
+$("delay-test").addEventListener("cancel", e => { e.preventDefault(); endTest(false); });
+
 $("flip").addEventListener("change", e => save({ flip: e.target.checked }));
 $("idle").addEventListener("change", e => save({ idle: e.target.checked ? "glow" : "dark" }));
 $("reset").addEventListener("click", () => {
@@ -686,11 +790,13 @@ events.onmessage = e => {
   $("bpm").textContent = on && !s.quiet && s.bpm ? `${s.bpm} BPM` : "";
   for (const input of document.querySelectorAll("input[name=mode]"))
     input.parentNode.classList.toggle("now", settings.mode === "auto" && on && input.value === s.effect);
+  watchTest(s);
   showSong(s.song);
   paint(s.leds, s.meter);
 };
 events.onerror = () => {
   if (quitting) return;
+  endTest(true);
   settings = null;
   presetsVersion = 0;
   gone("The lamp script isn't running. Open Start lamp.bat and this page will reconnect.");

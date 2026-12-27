@@ -265,6 +265,20 @@ class Aurora(Effect):
         return ink.paint(ink.spread * (x + sway)) * v[:, None]
 
 
+class Flash(Effect):
+    """For the delay test: a short, hard flash on every kick and nothing else."""
+    colour_jump = 0.0
+    HOLD = 0.07
+
+    def setup(self):
+        self.since = 1.0
+
+    def draw(self, a, dt, ink):
+        self.since = 0.0 if self.new_hits(a)[0] else self.since + dt
+        light = 1.0 if self.since < self.HOLD else np.exp((self.HOLD - self.since) / 0.03)
+        return np.full((self.n, 3), light if light > 0.01 else 0.0) * ink.paint(np.zeros(self.n))
+
+
 EFFECTS = {cls.__name__.lower(): cls for cls in (
     Pulse, Fusion, Spectrum, Level, Burst, Ripple, Flow, Fire, Sparks, Bounce, Aurora)}
 

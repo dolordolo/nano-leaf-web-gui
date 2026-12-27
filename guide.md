@@ -112,7 +112,7 @@ Expected: `"music_playing": true`. `listening_to` should be the headphones or sp
 Ask: "Is the light moving with the music?" If yes, tell them:
 
 - Pick effects and colors on the page.
-- With Bluetooth headphones: if the light comes before the beat, raise **Light delay**. If it comes after, lower it.
+- With Bluetooth headphones, press **Test delay** under Tuning to line the light up with the sound.
 - Several effects flash. **Smoothness** softens them.
 
 ## Step 8: Finish

@@ -25,7 +25,7 @@ Want an AI agent to install it for you? Give it [guide.md](guide.md).
 
 - Double-click `Start lamp.bat` whenever you want the panel.
 - The show keeps running when you close the browser tab. **Quit** ends it and puts your scene back.
-- If the light comes before the beat, raise **Light delay**. If it comes after, lower it.
+- To line the light up with the sound, use **Test delay** under Tuning. Bluetooth headphones usually need it.
 - The Nanoleaf app can stay closed. Turn off Orchestrator in Nanoleaf Desktop, because both would control the light.
 
 Several effects flash. If that bothers anyone watching, raise **Smoothness** or pick Aurora.

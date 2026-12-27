@@ -2,9 +2,10 @@
 import numpy as np
 
 from .colour import PALETTES, Ink
-from .effects import EFFECTS, Director, fade
+from .effects import EFFECTS, Director, Flash, fade
 
 NO_COVER = PALETTES["sunset"]["colours"]  # used while a song has no cover
+DELAY_TEST = {"mode": "flash", "palette": "white", "sensitivity": 1.0, "brightness": 1.0, "smooth": 0.0, "idle": "dark"}
 
 
 def colours_for(settings, cover=None):
@@ -32,7 +33,7 @@ class Stage:
         self.kicks = 0
 
     def _switch(self, key):
-        self.leaving, self.effect = self.effect, EFFECTS[key](self.leds, self.seed)
+        self.leaving, self.effect = self.effect, {**EFFECTS, "flash": Flash}[key](self.leds, self.seed)
         self.key, self.blend = key, 1.0 if self.leaving is None else 0.0
 
     def draw(self, a, dt, settings, cover=None, quiet=0.0):
