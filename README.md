@@ -2,11 +2,12 @@
 
 A Nanoleaf app that actually reacts to sound in real time. It listens to what Windows is playing, not to a microphone, and you control it from a page in your browser.
 
-![The control panel](docs/panel.png)
+![The Sound page](docs/panel.png)
 
-- 11 effects, plus Auto, which picks one to suit the music
+- **Sound page:** 11 effects that follow the music, plus Auto, which picks one to suit it
+- **Effects page:** 12 effects that run by themselves and ignore sound
 - 65 palettes, your own color mix, or the colors of the current album cover
-- Your own presets: save an effect with its colors and tuning, and switch with a click or the keys 1 to 9
+- Your own presets on each page: save an effect with its colors and tuning, and switch with a click or the keys 1 to 9
 - Follows kicks, snares, hi-hats and tempo
 - Adjustable light delay for Bluetooth headphones
 - Runs only on your PC and home network, with no cloud and no AI
@@ -24,6 +25,7 @@ Want an AI agent to install it for you? Give it [guide.md](guide.md).
 ## Use
 
 - Double-click `Start lamp.bat` whenever you want the panel.
+- **Sound** and **Effects** at the top change the page, and the lamp changes with it.
 - The show keeps running when you close the browser tab. **Quit** ends it and puts your scene back.
 - To line the light up with the sound, use **Test delay** under Tuning. Bluetooth headphones usually need it.
 - The Nanoleaf app can stay closed. Turn off Orchestrator in Nanoleaf Desktop, because both would control the light.

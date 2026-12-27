@@ -65,10 +65,14 @@
   }
   h1 { font: 600 1.7rem/1.15 var(--display); margin: 0; }
   h2 { font: 600 1.25rem/1.2 var(--display); margin: 0; }
-  .title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 1.6rem; }
+  .title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 1.2rem; }
   nav { display: flex; gap: 1.1rem; }
   nav a { color: var(--muted); text-decoration: none; padding: 0.2rem 0; }
   nav a:hover { color: var(--text); text-decoration: underline; text-underline-offset: 4px; }
+  .pages { gap: 3px; padding: 3px; border-radius: 11px; background: var(--floor); align-self: center; }
+  .pages a { padding: 0.28rem 0.95rem; border-radius: 8px; font-weight: 600; }
+  .pages a:hover { text-decoration: none; background: var(--raised); }
+  .pages a[aria-current] { background: var(--text); color: #121624; }
   .status { grid-column: 1; color: var(--muted); overflow-wrap: anywhere; }
   .status.warn { color: var(--warn); }
   .power {
@@ -84,7 +88,6 @@
   .bpm { color: var(--muted); font-family: var(--display); font-variant-numeric: tabular-nums; }
   .meter { display: block; width: 100%; height: 44px; margin-bottom: 1rem; }
 
-  .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
   .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
   #naming, #preset-new { margin-left: auto; }
   #naming input {
@@ -149,6 +152,9 @@
   .row input, .row p { grid-column: 1 / -1; }
   .row p { color: var(--muted); font-size: 0.88rem; }
   input[type=range] { width: 100%; height: 28px; margin: 0.15rem 0 0; accent-color: var(--text); cursor: pointer; }
+  .row:has(input:disabled) { opacity: 0.45; }
+  .row input:disabled { cursor: default; }
+  body.page-effects [data-sound] { display: none; }
   .row .quiet { justify-self: start; margin-top: 0.6rem; font-size: 0.92rem; }
   .row .quiet:disabled { opacity: 0.45; cursor: default; }
   dialog {
@@ -197,6 +203,8 @@
     .effects { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .swatches { grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); }
     .dials { grid-template-columns: minmax(0, 1fr); }
+    nav:not(.pages) { gap: 0.8rem; }
+    section { scroll-margin-top: 17rem; }
   }
   @media (prefers-reduced-motion: reduce) { .glow { display: none; } }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
@@ -205,12 +213,13 @@
 <body>
 <div class="room">
   <div class="glow"></div><div class="base"></div><div class="bar"></div>
-  <div class="playing" id="playing" hidden><img id="cover" alt=""><p id="title"></p><p id="artist"></p></div>
+  <div class="playing" id="playing" data-sound hidden><img id="cover" alt=""><p id="title"></p><p id="artist"></p></div>
 </div>
 
 <main>
   <div class="top">
     <div class="title"><h1>Lamp control</h1>
+      <nav class="pages controls" aria-label="Pages"><a href="/sound">Sound</a><a href="/effects">Effects</a></nav>
       <nav class="controls" aria-label="Sections"><a href="#presets">Presets</a><a href="#effect">Effect</a><a href="#colors">Colors</a><a href="#tuning">Tuning</a></nav></div>
     <p class="status" id="status" role="status">Connecting...</p>
     <button class="power" id="power" disabled>Start</button>
@@ -248,8 +257,8 @@
     </section>
 
     <section id="effect">
-      <div class="heading"><h2>Effect</h2><span class="bpm" id="bpm"></span><button class="quiet" id="surprise">Surprise me</button></div>
-      <canvas class="meter" id="meter" aria-hidden="true"></canvas>
+      <div class="heading"><h2>Effect</h2><span class="bpm" id="bpm" data-sound></span><button class="quiet" id="surprise">Surprise me</button></div>
+      <canvas class="meter" id="meter" data-sound aria-hidden="true"></canvas>
       <div class="grid effects" id="effects" role="radiogroup" aria-label="Effect"></div>
     </section>
 
@@ -265,7 +274,7 @@
       <div class="heading"><h2>Tuning</h2><button class="quiet" id="reset">Reset tuning</button></div>
       <div class="dials" id="dials"></div>
       <div class="extras">
-        <label class="check"><input type="checkbox" id="idle"> Soft glow when nothing is playing</label>
+        <label class="check" data-sound><input type="checkbox" id="idle"> Soft glow when nothing is playing</label>
         <label class="check"><input type="checkbox" id="flip"> Flip top and bottom</label>
       </div>
     </section>
@@ -293,6 +302,7 @@
 
 <script>
 const options = /*OPTIONS*/null;
+const view = options.page;  // "sound", or "effects" for the ones that run by themselves
 const $ = id => document.getElementById(id);
 const make = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -300,7 +310,12 @@ const make = (tag, props = {}, ...children) => {
   return node;
 };
 const percent = v => `${Math.round(v * 100)}%`;
-const DIALS = [
+const DIALS = view === "effects" ? [
+  ["speed", "Speed", 0.1, percent, "How fast the effect moves."],
+  ["brightness", "Brightness", 0.05, percent, "The brightest the lamp gets."],
+  ["spread", "Color spread", 0.05, percent, "How many of the colors show at the same time."],
+  ["drift", "Color movement", 0.05, percent, "How fast the colors change over time."],
+] : [
   ["delay", "Light delay", 10, v => `${Math.round(v)} ms`, "Raise it if the light comes before the beat, lower it if it comes after."],
   ["sensitivity", "Reaction strength", 0.1, percent, "How easily the music sets the light off."],
   ["brightness", "Brightness", 0.05, percent, "The brightest the lamp gets."],
@@ -310,6 +325,12 @@ const DIALS = [
 ];
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const narrow = matchMedia("(max-width: 860px)");
+const REDRAW = ["palette", "custom", "spread", "drift", "smooth", "speed"];
+// Each page has its own settings. Only the direction of the lamp is shared.
+const mine = ({ effects, source, ...sound }) => view === "effects" ? { ...effects, flip: sound.flip } : sound;
+const own = path => view === "effects" ? `${path}/effects` : path;
+if (view === "effects") document.title = "Lamp effects";
+let seen = false, turning = false;
 let settings = null, page = null, state = null, song = {}, loadingPresets = false, lastPaint = 0, quitting = false;
 
 const post = (path, body = {}) =>
@@ -325,11 +346,14 @@ function save(changes) {
     const sent = pending;
     pending = {};
     timer = null;
-    try { await post("/settings", sent); } catch {}
+    const { flip, ...effects } = sent;
+    const body = view === "sound" ? sent : flip === undefined ? { effects } : { effects, flip };
+    try { await post("/settings", body); } catch {}
     touched = performance.now();
-    if (["palette", "custom", "spread", "drift", "smooth"].some(k => k in sent)) drawPreviews();
+    if (REDRAW.some(k => k in sent)) drawPreviews();
   }, 60);
   markPreset();
+  markStill();
 }
 
 /* ---- effects ---- */
@@ -339,7 +363,7 @@ function tile(group, key, name, art, hint) {
   return make("label", { className: "tile" }, input, art, make("b", { textContent: name }),
     ...(hint ? [make("small", { textContent: hint })] : []));
 }
-$("effects").append(tile("mode", "auto", "Auto", make("span", { className: "art" }), "Changes effect to suit the music"));
+if (view === "sound") $("effects").append(tile("mode", "auto", "Auto", make("span", { className: "art" }), "Changes effect to suit the music"));
 for (const [key, e] of Object.entries(options.effects)) {
   const canvas = make("canvas", { width: options.preview.width, height: options.preview.height });
   canvas.dataset.effect = key;
@@ -356,13 +380,13 @@ function drawPicture(canvas, picture) {
   }
   canvas.getContext("2d").putImageData(image, 0, 0);
 }
-// Each tile shows two seconds of the effect: time runs left to right, the lamp bottom to top.
+// Each tile shows a few seconds of the effect: time runs left to right, the lamp bottom to top.
 let drawing = false, again = false;
 async function drawPreviews() {
   if (drawing) { again = true; return; }
   drawing = true;
   try {
-    const pictures = await (await fetch("/previews")).json();
+    const pictures = await (await fetch(own("/previews"))).json();
     for (const canvas of document.querySelectorAll("canvas[data-effect]"))
       drawPicture(canvas, pictures[canvas.dataset.effect]);
   } catch {}
@@ -395,11 +419,11 @@ function takePresets(answer) {
   presetsVersion = answer.version;
   showPresets();
 }
-async function fetchPresets() { takePresets(await (await fetch("/presets")).json()); }
+async function fetchPresets() { takePresets(await (await fetch(own("/presets"))).json()); }
 async function storePresets(list) {
   loadingPresets = true;  // this reply brings the new list, so the live view needn't fetch it too
   try {
-    const reply = await post("/presets", { version: presetsVersion, presets: list.map(({ preview, ...preset }) => preset) });
+    const reply = await post(own("/presets"), { version: presetsVersion, presets: list.map(({ preview, ...preset }) => preset) });
     if (reply.status === 409) { await fetchPresets(); note("Your presets changed in another tab. Try that again."); return false; }
     if (!reply.ok) throw 0;
     takePresets(await reply.json());
@@ -523,7 +547,8 @@ function paintStrip(node, colours) {
 }
 const coverStrip = strip(["#39415a"]), mixStrip = strip(options.defaults.custom);
 const coverTile = tile("palette", "cover", "Album cover", coverStrip, "Takes the colors of the current song");
-$("special").append(coverTile, tile("palette", "custom", "Your mix", mixStrip, "Pick up to " + options.maxCustom + " colors"));
+if (view === "sound") $("special").append(coverTile);  // the cover belongs to what is playing
+$("special").append(tile("palette", "custom", "Your mix", mixStrip, "Pick up to " + options.maxCustom + " colors"));
 const groups = {};
 for (const [key, p] of Object.entries(options.palettes)) {
   if (!groups[p.group]) {
@@ -584,8 +609,11 @@ for (const [id, name, step, format, help] of DIALS) {
   $("dials").append(make("div", { className: "row" }, make("label", { htmlFor: id, textContent: name }), output, input,
     make("p", { id: `${id}-help`, textContent: help })));
 }
+function markStill() {  // speed makes no difference to an effect that stands still
+  if (view === "effects") for (const id of ["speed", "drift"]) $(id).disabled = options.effects[settings.mode].still;
+}
 const testButton = make("button", { className: "quiet", id: "test-open", textContent: "Test delay", disabled: true });
-$("delay").parentNode.append(testButton);
+$("delay")?.parentNode.append(testButton);
 
 /* ---- delay test ---- */
 // The kick goes out through Windows like any music, so the light takes its usual route.
@@ -642,6 +670,7 @@ function endTest(keep) {
   $("delay-test").close();
 }
 function watchTest(s) {
+  if (view === "effects") return;
   $("test-open").disabled = s.state !== "running";
   if (!test) return;
   if (s.state !== "running") return endTest(true);
@@ -653,7 +682,7 @@ Object.assign($("test-delay"), { min: options.limits.delay[0], max: options.limi
 $("test-delay").addEventListener("input", e => setDelay(+e.target.value));
 $("flash-first").addEventListener("click", () => setDelay(settings.delay + 10));
 $("kick-first").addEventListener("click", () => setDelay(settings.delay - 10));
-$("test-open").addEventListener("click", startTest);
+testButton.addEventListener("click", startTest);
 $("test-keep").addEventListener("click", () => endTest(true));
 $("test-cancel").addEventListener("click", () => endTest(false));
 $("delay-test").addEventListener("cancel", e => { e.preventDefault(); endTest(false); });
@@ -661,8 +690,8 @@ $("delay-test").addEventListener("cancel", e => { e.preventDefault(); endTest(fa
 $("flip").addEventListener("change", e => save({ flip: e.target.checked }));
 $("idle").addEventListener("change", e => save({ idle: e.target.checked ? "glow" : "dark" }));
 $("reset").addEventListener("click", () => {
-  const { sensitivity, brightness, smooth, spread, drift } = options.defaults;
-  save({ sensitivity, brightness, smooth, spread, drift });  // the delay was found by ear, so it stays
+  // The delay was found by ear, so it stays.
+  save(Object.fromEntries(DIALS.map(([id]) => id).filter(id => id !== "delay").map(id => [id, options.defaults[id]])));
   fill();
 });
 $("surprise").addEventListener("click", () => {
@@ -681,7 +710,27 @@ function fill() {
   $("flip").checked = settings.flip;
   $("idle").checked = settings.idle === "glow";
   showMix();
+  markStill();
 }
+
+/* ---- the two pages ---- */
+// The lamp does what the open page is for, so changing page changes the lamp too.
+for (const link of document.querySelectorAll(".pages a")) {
+  const target = link.pathname.slice(1);
+  if (target === view) link.setAttribute("aria-current", "page");
+  link.addEventListener("click", async e => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;  // a new tab does the same when it opens
+    e.preventDefault();
+    if (target === view || turning) return;
+    turning = true;
+    try {
+      if (timer) await new Promise(done => setTimeout(done, 90));  // let the last change go out first
+      await post("/settings", { source: target });
+      location.href = link.href;
+    } catch { turning = false; }
+  });
+}
+addEventListener("pageshow", e => e.persisted && location.reload());
 
 /* ---- live view ---- */
 $("power").addEventListener("click", async () => {
@@ -720,6 +769,7 @@ function paint(leds, meter) {
     ? `linear-gradient(${narrow.matches ? "to right" : "to top"}, ${stops.join(", ")})`
     : "linear-gradient(#2b3247, #2b3247)");
 
+  if (view === "effects") return;
   const canvas = $("meter"), ratio = devicePixelRatio || 1;
   const width = Math.round(canvas.clientWidth * ratio), height = Math.round(canvas.clientHeight * ratio);
   if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
@@ -733,6 +783,7 @@ function paint(leds, meter) {
 }
 
 function showSong(next) {
+  if (view === "effects") return;
   if (next.version === song.version && next.title === song.title) return;
   const recolour = next.version !== song.version && settings.palette === "cover";
   song = next;
@@ -754,17 +805,30 @@ events.onmessage = e => {
   const s = JSON.parse(e.data);
   if (page && page !== s.page) return location.reload();  // the panel was updated
   page = s.page;
+  const source = s.settings.source;
+  if (source === view) turning = false;
+  else if (turning) return;
+  else if (!seen && location.pathname === `/${view}`) {  // opened by its own address, so turn the lamp to it
+    turning = true;
+    post("/settings", { source: view }).catch(() => { turning = false; });
+    return;
+  } else {
+    turning = true;
+    return location.replace(`/${source}`);  // another tab changed page
+  }
+  seen = true;
+  const latest = mine(s.settings);
   if (!settings) {
-    settings = s.settings;
+    settings = latest;
     fill();
     drawPreviews();
     $("power").disabled = false;
     document.body.classList.remove("gone");
   }
   // Follow changes made in another tab, but never while something is being changed here.
-  if (!timer && performance.now() - touched > 600 && JSON.stringify(s.settings) !== JSON.stringify(settings)) {
-    const recolour = ["palette", "custom", "spread", "drift", "smooth"].some(k => String(s.settings[k]) !== String(settings[k]));
-    settings = s.settings;
+  if (!timer && performance.now() - touched > 600 && JSON.stringify(latest) !== JSON.stringify(settings)) {
+    const recolour = REDRAW.some(k => String(latest[k]) !== String(settings[k]));
+    settings = latest;
     fill();
     markPreset();
     if (recolour) drawPreviews();
@@ -782,7 +846,8 @@ events.onmessage = e => {
   document.body.classList.toggle("unpaired", needsPairing);
   $("quit").textContent = needsPairing ? "Quit" : "Quit and restore my scene";
   $("pair").textContent = state === "pairing" ? "Stop looking" : "Find my light";
-  if (on) say(s.quiet ? `Nothing is playing on ${s.output}. Put on some music.` : `${s.lamp} is following ${s.output}.`);
+  if (on && view === "effects") say(`${s.lamp} is showing ${options.effects[s.effect]?.name ?? "an effect"}.`);
+  else if (on) say(s.quiet ? `Nothing is playing on ${s.output}. Put on some music.` : `${s.lamp} is following ${s.output}.`);
   else if (state === "starting") say("Connecting to the lamp...");
   else if (state === "pairing") say("Looking for your light. Tap Connect to API now.");
   else if (s.message) say(s.message, true);

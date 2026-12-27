@@ -3,7 +3,9 @@ import numpy as np
 
 from .colour import PALETTES, Ink
 from .effects import EFFECTS, Director, Flash, fade
+from .scenes import SCENES
 
+ALL = {**EFFECTS, **SCENES, "flash": Flash}
 NO_COVER = PALETTES["sunset"]["colours"]  # used while a song has no cover
 DELAY_TEST = {"mode": "flash", "palette": "white", "sensitivity": 1.0, "brightness": 1.0, "smooth": 0.0, "idle": "dark"}
 
@@ -14,6 +16,11 @@ def colours_for(settings, cover=None):
     if settings["palette"] == "cover":
         return cover or NO_COVER
     return PALETTES[settings["palette"]]["colours"]
+
+
+def without_sound(settings, flip=False):
+    """Everything Stage.draw needs for an effect without sound."""
+    return {"smooth": 0.0, "idle": "dark", **settings, "flip": flip}
 
 
 class Stage:
@@ -33,7 +40,7 @@ class Stage:
         self.kicks = 0
 
     def _switch(self, key):
-        self.leaving, self.effect = self.effect, {**EFFECTS, "flash": Flash}[key](self.leds, self.seed)
+        self.leaving, self.effect = self.effect, ALL[key](self.leds, self.seed)
         self.key, self.blend = key, 1.0 if self.leaving is None else 0.0
 
     def draw(self, a, dt, settings, cover=None, quiet=0.0):
@@ -41,18 +48,19 @@ class Stage:
         ink = self.ink
         self.time += dt
         ink.use(colours_for(settings, cover), dt)
+        pace = dt * settings.get("speed", 1.0)  # only effects without sound have a speed
         ink.spread = settings["spread"]
         key = self.director.choose(a, dt) if settings["mode"] == "auto" else settings["mode"]
         if key != self.key:
             self._switch(key)
         kicks, self.kicks = max(0, a.kick.count - self.kicks), a.kick.count
         jump = 0.18 * kicks * self.effect.colour_jump
-        ink.phase = (ink.phase + settings["drift"] * (0.04 * dt + jump)) % 1
+        ink.phase = (ink.phase + settings["drift"] * (0.04 * pace + jump)) % 1
 
-        rgb = np.clip(self.effect.draw(a, dt, ink), 0, 1)
+        rgb = np.clip(self.effect.draw(a, pace, ink), 0, 1)
         if self.blend < 1:
             self.blend = min(1.0, self.blend + dt / self.CROSSFADE)
-            old = np.clip(self.leaving.draw(a, dt, ink), 0, 1)
+            old = np.clip(self.leaving.draw(a, pace, ink), 0, 1)
             rgb = old + (rgb - old) * self.blend
 
         resting = settings["idle"] == "glow" and quiet > 3

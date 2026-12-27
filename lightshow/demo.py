@@ -6,12 +6,14 @@ import numpy as np
 from .analysis import Analyser
 from .audio import FFT_SIZE, HOPS_PER_SECOND
 from .effects import EFFECTS
-from .stage import Stage
+from .scenes import SCENES, SILENCE
+from .stage import Stage, without_sound
 
 RATE = 48000
 PREVIEW_SECONDS = 2
 PREVIEW_FPS = 30
 PREVIEW_LEDS = 24
+SCENE_SECONDS = 8  # these move more slowly, so their picture covers more time
 
 
 def beat(seconds, bpm=120, seed=1):
@@ -72,3 +74,16 @@ def preview(settings, cover=None):
 
 def previews(settings, cover=None):
     return {key: preview({**settings, "mode": key}, cover) for key in EFFECTS}
+
+
+def scene_preview(settings):
+    """The same kind of picture for an effect without sound."""
+    neutral = {**without_sound(settings), "brightness": 1.0}
+    stage = Stage(PREVIEW_LEDS, seed=4)
+    columns, step = PREVIEW_SECONDS * PREVIEW_FPS, SCENE_SECONDS // PREVIEW_SECONDS
+    frames = [stage.draw(SILENCE, 1 / PREVIEW_FPS, neutral) for _ in range((columns + 20) * step)]
+    return np.stack(frames[-columns * step::step], axis=1)[::-1].tobytes()
+
+
+def scene_previews(settings):
+    return {key: scene_preview({**settings, "mode": key}) for key in SCENES}

@@ -95,6 +95,8 @@ def main():
     parser.add_argument("--no-browser", action="store_true", help="don't open the control panel page")
     args = parser.parse_args()
     typed = {key: getattr(args, key) for key in store.DEFAULTS if getattr(args, key, None) is not None}
+    if args.command != "gui":
+        typed["source"] = "sound"
     {"gui": gui, "run": run, "pair": run, "check": check}[args.command](args, store.load(typed))
 
 

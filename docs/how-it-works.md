@@ -13,7 +13,7 @@ On a simulated drum, the light command goes out about 40 ms after the hit with n
 
 The panel only answers this PC, and only its own page. The light's access key is saved in `lamp.json`, your choices in `settings.json` and your presets in `presets.json`. Git ignores all three.
 
-## Effects
+## Effects that follow sound
 
 | Effect | What it does |
 | --- | --- |
@@ -30,7 +30,30 @@ The panel only answers this PC, and only its own page. The light's access key is
 | Bounce | A ball that lands on every beat, in time with the tempo |
 | Aurora | Slow curtains of color for calm music |
 
-To add one, write a class in `lightshow/effects.py` with a `name`, a `hint` and a `draw` method that returns one color per LED, then add it to `EFFECTS`. The panel picks it up and draws its preview by itself.
+## Effects without sound
+
+![The Effects page](effects.png)
+
+While the Effects page is in use, the program doesn't open the sound output at all, so these also work with no speakers connected. The page has its own settings and presets.
+
+| Effect | What it does |
+| --- | --- |
+| Waves | Soft waves of light roll up the lamp |
+| Stream | The colors stream up the lamp |
+| Breathe | Swells and dims like slow breathing |
+| Fade | The whole lamp drifts from color to color |
+| Northern lights | Slow curtains of light |
+| Lava | Blobs rise, sink and melt together |
+| Tide | Light rises and sinks like the sea |
+| Fireplace | Flames that burn by themselves |
+| Comet | A comet climbs with a glowing tail |
+| Stars | Stars fade in and out |
+| Rain | Drops fall and splash at the bottom |
+| Steady | Your colors, standing still |
+
+## Adding an effect
+
+Write a class in `lightshow/effects.py` with a `name`, a `hint` and a `draw` method that returns one color per LED, then add it to `EFFECTS`. For one without sound, use `lightshow/scenes.py` and `SCENES`. The panel picks it up and draws its preview by itself.
 
 ## Without the panel
 

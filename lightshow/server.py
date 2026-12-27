@@ -11,9 +11,11 @@ from . import demo, presets
 from . import settings as store
 from .colour import PALETTES, swatch
 from .effects import EFFECTS
+from .scenes import SCENES
 
 
 PORT = 47824
+PRESET_PATHS = {"/presets": "sound", "/presets/effects": "effects"}
 PAGE = Path(__file__).resolve().parent.parent / "web" / "index.html"
 
 
@@ -68,43 +70,51 @@ class Panel(BaseHTTPRequestHandler):
                 "song": {"title": song.title, "artist": song.artist, "version": song.version,
                          "cover": song.cover is not None, "colours": song.colours}}
 
-    def presets(self):
-        """The presets, each with a picture of what it does."""
-        cover = self.show.song.colours
-        pictures = (demo.preview({**self.show.settings, **preset}, cover) for preset in self.server.presets)
+    def presets(self, page):
+        """The presets of one page, each with a picture of what it does."""
+        settings, cover = self.show.settings, self.show.song.colours
+        mine = self.server.presets[page]
+        pictures = (demo.preview({**settings, **preset}, cover) if page == "sound"
+                    else demo.scene_preview({**settings["effects"], **preset}) for preset in mine)
         return {"version": self.server.presets_version,
-                "presets": [{**preset, "preview": base64.b64encode(p).decode()}
-                          for preset, p in zip(self.server.presets, pictures)]}
+                "presets": [{**preset, "preview": base64.b64encode(p).decode()} for preset, p in zip(mine, pictures)]}
 
     def status(self):
         """A short summary for scripts, such as an assistant that installs this for someone."""
         show = self.show
-        return {"state": show.state, "message": show.message, "light": show.lamp,
+        return {"state": show.state, "message": show.message, "page": show.settings["source"], "light": show.lamp,
                 "leds": len(show.frame) if show.state == "running" else 0,
                 "listening_to": show.output, "music_playing": not show.quiet}
 
-    def page(self):
-        options = {"effects": {key: {"name": e.name, "hint": e.hint} for key, e in EFFECTS.items()},
+    def page(self, page):
+        """Both pages are the same file. They get their own effects, settings and presets."""
+        effects = {key: {"name": e.name, "hint": e.hint, "still": getattr(e, "still", False)}
+                   for key, e in (EFFECTS if page == "sound" else SCENES).items()}
+        options = {"page": page, "effects": effects,
                    "palettes": {key: {**p, "swatch": swatch(p["colours"])} for key, p in PALETTES.items()},
-                   "defaults": store.DEFAULTS, "limits": store.LIMITS,
+                   "defaults": store.DEFAULTS if page == "sound" else store.DEFAULTS["effects"], "limits": store.LIMITS,
                    "maxCustom": store.MAX_CUSTOM,
-                   "presets": {"keys": presets.KEYS, "most": presets.MOST, "nameLength": store.NAME_LENGTH},
+                   "presets": {"keys": presets.KEYS[page], "most": presets.MOST, "nameLength": store.NAME_LENGTH},
                    "preview": {"width": demo.PREVIEW_SECONDS * demo.PREVIEW_FPS, "height": demo.PREVIEW_LEDS}}
-        return PAGE.read_text(encoding="utf-8").replace("/*OPTIONS*/null", json.dumps(options))
+        return (PAGE.read_text(encoding="utf-8").replace("<body>", f'<body class="page-{page}">')
+                .replace("/*OPTIONS*/null", json.dumps(options)))
 
     def do_GET(self):
         path = self.path.partition("?")[0]
         if not self.allowed():
             self.reply(403)
-        elif path == "/":
-            self.reply(200, self.page().encode(), "text/html; charset=utf-8")
+        elif path in ("/", "/sound", "/effects"):  # without a name, the page that drives the lamp now
+            page = path[1:] or self.show.settings["source"]
+            self.reply(200, self.page(page).encode(), "text/html; charset=utf-8")
         elif path == "/status":
             self.reply(200, json.dumps(self.status(), indent=1).encode())
-        elif path == "/previews":
-            pictures = demo.previews(self.show.settings, self.show.song.colours)
+        elif path in ("/previews", "/previews/effects"):
+            settings = self.show.settings
+            pictures = (demo.previews(settings, self.show.song.colours) if path == "/previews"
+                        else demo.scene_previews(settings["effects"]))
             self.reply(200, json.dumps({k: base64.b64encode(v).decode() for k, v in pictures.items()}).encode())
-        elif path == "/presets":
-            self.reply(200, json.dumps(self.presets()).encode())
+        elif path in PRESET_PATHS:
+            self.reply(200, json.dumps(self.presets(PRESET_PATHS[path])).encode())
         elif path == "/cover" and self.show.song.cover:
             self.reply(200, self.show.song.cover, "image/jpeg")
         elif path == "/events":
@@ -141,13 +151,15 @@ class Panel(BaseHTTPRequestHandler):
             with self.server.saving:
                 show.settings = store.merged(show.settings, body)
                 store.write(store.SETTINGS_FILE, show.settings)
-        elif self.path == "/presets" and isinstance(body, dict) and isinstance(body.get("presets"), list):
+        elif self.path in PRESET_PATHS and isinstance(body, dict) and isinstance(body.get("presets"), list):
+            page = PRESET_PATHS[self.path]
             with self.server.saving:
                 if body.get("version") != self.server.presets_version:
                     return self.reply(409)  # another tab changed them first
-                self.server.presets = presets.save(body["presets"])
+                self.server.presets = {**self.server.presets, page: presets.cleaned(body["presets"], page)}
+                presets.save(self.server.presets)
                 self.server.presets_version += 1
-            return self.reply(200, json.dumps(self.presets()).encode())
+            return self.reply(200, json.dumps(self.presets(page)).encode())
         elif self.path == "/start":
             show.start()
         elif self.path == "/stop":

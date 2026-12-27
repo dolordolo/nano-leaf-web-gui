@@ -205,11 +205,47 @@ class Panel(unittest.TestCase):
         self.assertGreater(seen[:, 0, 2].sum(), 3 * seen[:, 0, 0].sum())  # blue
         self.assertEqual(settings.load()["palette"], "blue")
 
+    def test_effects_page_needs_no_sound(self):
+        """It never opens the sound output, and the lamp can change page while it runs."""
+        opened, works = [], [False]
+
+        class Output(Drum):
+            def open(self):
+                opened.append(time.perf_counter())
+                if not works[0]:
+                    raise OSError("no sound output")
+                return super().open()
+
+        show.Loopback = Output
+        self.addCleanup(setattr, show, "Loopback", Drum)
+        self.assertIn(b'<body class="page-sound">', self.ask("GET", "/")[1])
+        self.ask("POST", "/settings", {"source": "effects", "effects": {"mode": "tide", "palette": "blue", "drift": 0}})
+        self.assertIn(b'<body class="page-effects">', self.ask("GET", "/")[1])  # opens the page in use
+        self.assertIn(b'<body class="page-sound">', self.ask("GET", "/sound")[1])
+        self.begin()
+        time.sleep(1)
+        self.assertEqual((opened, self.show.effect), ([], "tide"))
+        seen = np.array([rgb for _, rgb in self.frames[-20:]])
+        self.assertGreater(seen[:, 0, 2].min(), 80)  # blue at the bottom, steady, no beat in it
+        self.assertEqual(json.loads(self.ask("GET", "/status")[1])["page"], "effects")
+
+        works[0] = True
+        self.ask("POST", "/settings", {"source": "sound", "mode": "pulse"})
+        time.sleep(1.5)
+        self.assertEqual((len(opened), self.show.effect, self.show.output), (1, "pulse", "Test drum"))
+        listening = self.show.audio
+        self.ask("POST", "/settings", {"source": "effects"})
+        time.sleep(0.5)
+        self.assertEqual((self.show.state, self.show.audio, self.show.effect), ("running", None, "tide"))
+        self.assertTrue(listening.stop.is_set())  # it stopped listening
+        self.ask("POST", "/stop")
+        self.assertEqual(FakeLamp.scene, "Cozy Glow")
+
     def test_events_and_status(self):
         self.begin()
         time.sleep(0.2)
         status = json.loads(self.ask("GET", "/status")[1])
-        self.assertEqual(status, {"state": "running", "message": "", "light": "Fake lamp", "leds": 24,
+        self.assertEqual(status, {"state": "running", "message": "", "page": "sound", "light": "Fake lamp", "leds": 24,
                                   "listening_to": "Test drum", "music_playing": True})
         conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
         conn.request("GET", "/events")
@@ -226,9 +262,14 @@ class Panel(unittest.TestCase):
         saved = json.loads(answer)
         self.assertEqual((status, [preset["name"] for preset in saved["presets"]]), (200, ["Mine"]))
         self.assertEqual(len(saved["presets"][0]["preview"]), 60 * 24 * 4)
-        self.assertEqual(presets.load()[0]["mode"], "ripple")
+        self.assertEqual(presets.load()["sound"][0]["mode"], "ripple")
         stale = self.ask("POST", "/presets", {"version": first["version"], "presets": []})
-        self.assertEqual((stale[0], len(presets.load())), (409, 1))  # an old tab can't wipe them
+        self.assertEqual((stale[0], len(presets.load()["sound"])), (409, 1))  # an old tab can't wipe them
+        other = json.loads(self.ask("GET", "/presets/effects")[1])
+        self.assertEqual(other["presets"], [])  # each page has its own
+        calm = {"name": "Mine", "mode": "tide", "speed": 0.5}
+        self.assertEqual(self.ask("POST", "/presets/effects", {"version": other["version"], "presets": [calm]})[0], 200)
+        self.assertEqual([presets.load()[page][0]["mode"] for page in ("sound", "effects")], ["ripple", "tide"])
         self.ask("POST", "/settings", {"preset": "Mine"})
         self.assertEqual(settings.load()["preset"], "Mine")
 

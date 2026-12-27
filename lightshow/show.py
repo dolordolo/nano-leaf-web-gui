@@ -11,7 +11,8 @@ from .analysis import BANDS, Analyser
 from .audio import Loopback
 from .lamp import NETWORK_ERRORS, WARM_WHITE, LampError, Problem
 from .media import NowPlaying
-from .stage import DELAY_TEST, Stage
+from .scenes import SILENCE
+from .stage import DELAY_TEST, Stage, without_sound
 
 
 class Show:
@@ -29,6 +30,7 @@ class Show:
         self.lamp = self.output = ""
         self.song = NowPlaying()
         self.test_until = 0.0
+        self.audio = None
         self._rest()
         self.frames = self.beats = 0
 
@@ -123,7 +125,7 @@ class Show:
             self.state = "unpaired"
             return
         lamp, info = lamps.connect(config, lambda new: store.write(store.LAMP_FILE, new))
-        audio, done, live = None, threading.Event(), False
+        done, live = threading.Event(), False
         self.taken_over = False
         try:
             scene = lamp.scene()
@@ -133,20 +135,16 @@ class Show:
                 store.write(store.LAMP_FILE, {**config, "ip": lamp.ip, "scene": scene})
             leds = self.force_leds or lamp.led_count()
             self.lamp = info.get("name", "Lamp")
-            try:
-                audio = Loopback()
-            except (OSError, LookupError):
-                raise Problem("Windows has no sound output right now. Connect headphones or speakers.") from None
-            self.output = audio.name
+            if self.settings["source"] == "sound":
+                self._listen()
             self.frame = np.zeros((leds, 3), np.uint8)
             lamp.take_control()
             live, self.state = True, "running"
             threading.Thread(target=self._watch, args=(lamp, done), daemon=True).start()
-            self._loop(audio, Stage(leds), lamp)
+            self._loop(Stage(leds), lamp)
         finally:
             done.set()
-            if audio:
-                audio.close()
+            self._stop_listening()
             try:
                 if live and not self.taken_over:
                     if scene:
@@ -156,8 +154,21 @@ class Show:
             finally:
                 lamp.close()
 
-    def _loop(self, audio, stage, lamp):
-        analyser = Analyser(audio.rate)
+    def _listen(self):
+        try:
+            self.audio = Loopback()
+        except (OSError, LookupError):
+            raise Problem("Windows has no sound output right now. Connect headphones or speakers.") from None
+        self.output = self.audio.name
+
+    def _stop_listening(self):
+        if self.audio:
+            self.audio.close()
+        self.audio, self.output, self.quiet = None, "", True
+        self.meter, self.bpm = np.zeros(BANDS), 0.0
+
+    def _loop(self, stage, lamp):
+        analyser = None
         waiting = deque()
         self.frames = self.beats = 0
         last = next_frame = last_reopen = time.perf_counter()
@@ -168,6 +179,23 @@ class Show:
             if now - next_frame > 0.25:
                 next_frame = now  # don't try to catch up after a hiccup
             dt, last = now - last, now
+
+            if self.settings["source"] == "effects":  # these run by themselves, so nothing listens
+                if self.audio:
+                    self._stop_listening()
+                    analyser = None
+                    waiting.clear()
+                settings = self.settings
+                self.frame = stage.draw(SILENCE, dt, without_sound(settings["effects"], settings["flip"]))
+                self.effect = stage.key
+                lamp.send(self.frame)
+                self.frames += 1
+                continue
+            if not self.audio:
+                self._listen()
+            if not analyser:
+                analyser, stage.kicks = Analyser(self.audio.rate), 0
+            audio = self.audio
 
             # Silence can mean the output changed, for example headphones to speakers.
             quiet = audio.quiet_for()
