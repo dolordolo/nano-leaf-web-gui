@@ -79,14 +79,16 @@
   .pages a[aria-current] { background: var(--text); color: #121624; }
   .status { grid-column: 1; color: var(--muted); overflow-wrap: anywhere; }
   .status.warn { color: var(--warn); }
+  .buttons { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.6rem; }
   .power {
-    grid-column: 2; grid-row: 1 / span 2; min-width: 8rem; padding: 0.7rem 1.4rem;
+    min-width: 8rem; padding: 0.7rem 1.4rem;
     border: 0; background: var(--text); color: #121624; font-weight: 600;
   }
   .power.on { background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
   .power:disabled { opacity: 0.55; cursor: default; }
+  .power svg { width: 1.05em; height: 1.05em; margin-right: 0.5em; vertical-align: -0.14em; }
 
-  section { margin-bottom: 2.4rem; scroll-margin-top: 7.6rem; }
+  section { margin-bottom: 2.4rem; scroll-margin-top: 9.6rem; }
   .heading { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-bottom: 0.9rem; }
   .heading > :last-child:not(h2) { margin-left: auto; }
   .bpm { color: var(--muted); font-family: var(--display); font-variant-numeric: tabular-nums; }
@@ -208,7 +210,7 @@
     display: flex; flex-wrap: wrap; gap: 0.8rem 1.5rem; align-items: center; justify-content: space-between;
   }
   footer .quiet { color: var(--text); }
-  body.gone main > :not(.top), body.gone .power, body.gone .playing, body.gone nav { display: none; }
+  body.gone main > :not(.top), body.gone .buttons, body.gone .playing, body.gone nav { display: none; }
   body.unpaired .controls { display: none; }
 
   @media (max-width: 860px) {
@@ -223,6 +225,8 @@
     .top { top: 84px; padding: 0.9rem 0 0.8rem; }
     .status { font-size: 0.92rem; }
     .power { min-width: 6.5rem; padding: 0.7rem 1rem; }
+    .buttons { flex-direction: column; gap: 0.4rem; }
+    .buttons .power { padding: 0.5rem 0.9rem; }
   }
   @media (max-width: 560px) {
     .effects { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -247,7 +251,10 @@
       <nav class="pages controls" aria-label="Pages"><a href="/sound">Sound</a><a href="/effects">Effects</a></nav>
       <nav class="controls" aria-label="Sections"><a href="#presets">Presets</a><a href="#effect">Effect</a><a href="#colors">Colors</a><a href="#tuning">Tuning</a></nav></div>
     <p class="status" id="status" role="status">Connecting...</p>
-    <button class="power" id="power" disabled>Start</button>
+    <div class="buttons">
+      <button class="power on" id="lamp" hidden><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 1.5v6M4.4 3.6a5.8 5.8 0 1 0 7.2 0"/></svg><span id="lamp-text">Turn off</span></button>
+      <button class="power" id="power" disabled>Start</button>
+    </div>
   </div>
 
   <section class="pairing" id="pairing" hidden>
@@ -372,7 +379,7 @@ const mine = ({ effects, source, ...sound }) => view === "effects" ? { ...effect
 const own = path => view === "effects" ? `${path}/effects` : path;
 if (view === "effects") document.title = "Lamp effects";
 let seen = false, turning = false;
-let settings = null, page = null, state = null, song = {}, loadingPresets = false, lastPaint = 0, quitting = false;
+let settings = null, page = null, state = null, song = {}, loadingPresets = false, lastPaint = 0, quitting = false, dark = false;
 
 const post = (path, body = {}) =>
   fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -951,8 +958,13 @@ addEventListener("pageshow", e => e.persisted && location.reload());
 /* ---- live view ---- */
 $("power").addEventListener("click", async () => {
   $("power").disabled = true;
-  try { await post(state === "running" ? "/stop" : "/start"); } catch {}
+  try { await post(state === "running" || state === "off" ? "/stop" : "/start"); } catch {}
   $("power").disabled = false;
+});
+$("lamp").addEventListener("click", async () => {
+  $("lamp").disabled = true;
+  try { await post("/power", { on: dark }); } catch {}
+  $("lamp").disabled = false;
 });
 $("pair").addEventListener("click", () => post(state === "pairing" ? "/stop" : "/pair").catch(() => {}));
 $("quit").addEventListener("click", async () => {
@@ -960,7 +972,7 @@ $("quit").addEventListener("click", async () => {
   $("quit").disabled = true;
   try { await post("/quit"); } catch {}
   events.close();
-  gone("Closed, and your lamp is back on its scene. Open Start lamp.bat to use it again.");
+  gone(`Closed, and your lamp ${dark ? "stays off" : "is back on its scene"}. Open Start lamp.bat to use it again.`);
 });
 
 function say(text, warn = false) {
@@ -1055,20 +1067,27 @@ events.onmessage = e => {
   }
   state = s.state;
   const on = state === "running", needsPairing = state === "unpaired" || state === "pairing";
-  $("power").textContent = on ? "Stop" : state === "starting" ? "Starting..." : "Start";
-  $("power").classList.toggle("on", on);
+  const going = on || state === "off";  // the show waits while the lamp is off
+  $("power").textContent = going ? "Stop" : state === "starting" ? "Starting..." : "Start";
+  $("power").classList.toggle("on", going);
+  dark = s.on === false;
   $("power").hidden = needsPairing;
+  $("lamp").hidden = needsPairing || state === "starting";
+  $("lamp").classList.toggle("on", state !== "off");
+  if ($("lamp-text").textContent !== (dark ? "Turn on" : "Turn off")) $("lamp-text").textContent = dark ? "Turn on" : "Turn off";
   $("pairing").hidden = !needsPairing;
   document.body.classList.toggle("unpaired", needsPairing);
-  $("quit").textContent = needsPairing ? "Quit" : "Quit and restore my scene";
+  $("quit").textContent = needsPairing || dark ? "Quit" : "Quit and restore my scene";
   $("pair").textContent = state === "pairing" ? "Stop looking" : "Find my light";
   if (on && view === "effects") say(`${s.lamp} is showing ${options.effects[s.effect]?.name ?? "an effect"}.`);
   else if (on) say(s.quiet ? `Nothing is playing on ${s.output}${settings.idle === "glow" ? ", so the lamp glows softly." : ". Put on some music."}` : `${s.lamp} is following ${s.output}.`);
   else if (state === "starting") say("Connecting to the lamp...");
   else if (state === "pairing") say("Looking for your light. Tap Connect to API now.");
+  else if (state === "off") say("The lamp is off. Turn it on here or with its own button.");
+  else if (state === "switching") say("Switching the lamp...");
   else if (s.message) say(s.message, true);
-  else say(needsPairing ? "This PC isn't paired with a light yet." : "Stopped. The lamp is back on its scene.");
-  $("idle-note").hidden = on || settings.idle !== "glow";
+  else say(needsPairing ? "This PC isn't paired with a light yet." : dark ? "Stopped. The lamp is off." : "Stopped. The lamp is back on its scene.");
+  $("idle-note").hidden = going || settings.idle !== "glow";
   $("bpm").textContent = on && !s.quiet && s.bpm ? `${s.bpm} BPM` : "";
   for (const input of document.querySelectorAll("input[name=mode]"))
     input.parentNode.classList.toggle("now", settings.mode === "auto" && on && input.value === s.effect);

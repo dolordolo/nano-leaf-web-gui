@@ -7,7 +7,7 @@
    - Kicks, snares and hi-hats are sudden rises in their bands that stand out from the last second (spectral flux).
    - The tempo comes from autocorrelation over six seconds, and a clock stays in step with the beat.
 3. **Light**, 30 times a second: the effect draws the lamp, with palette blends calculated in the OKLab color space.
-4. **Lamp:** frames go straight to the light over the local network by UDP, port 60222. Pairing and scenes use HTTP on port 16021. This is the [Nanoleaf Matter WiFi Essentials Open API](https://nanoleaf.atlassian.net/wiki/spaces/nlapid/pages/2296381472/Nanoleaf+Matter+WiFi+Essentials+Open+API+Documentation).
+4. **Lamp:** frames go straight to the light over the local network by UDP, port 60222. Pairing, scenes and on/off use HTTP on port 16021. The show asks the light every 3 seconds if it was switched off or given another scene, so its own button and the Nanoleaf app keep working. This is the [Nanoleaf Matter WiFi Essentials Open API](https://nanoleaf.atlassian.net/wiki/spaces/nlapid/pages/2296381472/Nanoleaf+Matter+WiFi+Essentials+Open+API+Documentation).
 
 On a simulated drum, the light command goes out about 40 ms after the hit with no delay set.
 

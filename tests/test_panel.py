@@ -29,7 +29,7 @@ LAMP = f"127.7.{os.getpid() // 250 % 250}.{os.getpid() % 250 + 1}"  # its own ad
 
 
 class FakeLamp(BaseHTTPRequestHandler):
-    scene, pairing = "Cozy Glow", False
+    scene, pairing, on = "Cozy Glow", False, True
     answers = {}  # what this firmware answers instead, by the end of the path. A function gets the scene
     changes = []  # everything but GET requests
 
@@ -53,6 +53,10 @@ class FakeLamp(BaseHTTPRequestHandler):
                 status, out = out, None
         elif self.path.endswith("/effects/select"):
             out = FakeLamp.scene
+        elif self.path.endswith("/state/on"):
+            out = {"on": {"value": FakeLamp.on}}
+        elif self.path.endswith("/state"):
+            status, FakeLamp.on = 204, body["on"]["value"]
         elif self.path.endswith("/length"):
             out = {"numLEDs": 24}
         elif self.command == "GET":
@@ -133,7 +137,7 @@ class Panel(unittest.TestCase):
             cls.frames.append((time.perf_counter(), leds["rgb"].astype(int)))
 
     def setUp(self):
-        FakeLamp.scene, FakeLamp.pairing = "Cozy Glow", False
+        FakeLamp.scene, FakeLamp.pairing, FakeLamp.on = "Cozy Glow", False, True
         FakeLamp.answers, FakeLamp.changes = {}, []
         settings.write(settings.LAMP_FILE, {"ip": LAMP, "token": KEY})
         self.show = show.Show({**settings.DEFAULTS, "delay": 0, "mode": "pulse"})
@@ -315,8 +319,8 @@ class Panel(unittest.TestCase):
         self.begin()
         time.sleep(0.2)
         status = json.loads(self.ask("GET", "/status")[1])
-        self.assertEqual(status, {"state": "running", "message": "", "page": "sound", "light": "Fake lamp", "leds": 24,
-                                  "listening_to": "Test drum", "music_playing": True})
+        self.assertEqual(status, {"state": "running", "message": "", "page": "sound", "light": "Fake lamp",
+                                  "light_is_on": True, "leds": 24, "listening_to": "Test drum", "music_playing": True})
         conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
         conn.request("GET", "/events")
         event = json.loads(conn.getresponse().readline()[6:])
@@ -391,7 +395,7 @@ class Panel(unittest.TestCase):
                 time.sleep(0.05)
                 self.assertTrue((self.frames[-1][1] == lamps.WARM_WHITE).all())
                 self.assertEqual([list(change) for change in FakeLamp.changes], [["write"]])  # no scene was picked
-                self.assertNotIn("scene", settings.read(settings.LAMP_FILE))
+                self.assertEqual(settings.read(settings.LAMP_FILE)["scene"], "")
 
     def test_saved_scene_after_a_crash(self):
         """The lamp is still under live control, so the scene comes from lamp.json, if that makes sense."""
@@ -459,6 +463,126 @@ class Panel(unittest.TestCase):
         self.assertEqual(json.loads(output())["model"], "NL00K0")
         self.assertEqual(settings.read(settings.LAMP_FILE)["ip"], "127.0.0.2")  # it changes nothing
         self.assertEqual(FakeLamp.changes, [])
+
+    def switch(self, on):
+        self.assertEqual(self.ask("POST", "/power", {"on": on})[0], 200)
+
+    def is_dark(self):
+        """No light is sent any more, and the lamp and the panel both say off."""
+        time.sleep(0.1)
+        sent = len(self.frames)
+        time.sleep(0.3)
+        status = json.loads(self.ask("GET", "/status")[1])
+        self.assertEqual((len(self.frames) - sent, FakeLamp.on, status["light_is_on"], self.show.audio),
+                         (0, False, False, None))
+
+    def is_playing(self):
+        self.wait_for("running")
+        sent = len(self.frames)
+        time.sleep(0.4)
+        self.assertGreater(len(self.frames) - sent, 5)
+        self.assertEqual((FakeLamp.on, self.show.on, self.show.message), (True, True, ""))
+
+    def test_on_and_off_during_a_show(self):
+        for firmware, answers in (("4", {}), ("5.2", {"/effects/select": wrapped})):
+            with self.subTest(firmware=firmware):
+                FakeLamp.scene, FakeLamp.on, FakeLamp.answers = "Cozy Glow", True, answers
+                self.begin()
+                self.switch(False)
+                self.wait_for("off")
+                self.is_dark()
+                self.switch(True)
+                self.is_playing()
+                self.switch(False)
+                self.switch(True)  # right after each other
+                self.is_playing()
+                self.switch(False)
+                self.wait_for("off")
+                self.ask("POST", "/start")  # does the same as switching it on
+                self.is_playing()
+
+                FakeLamp.on = False  # the button on the cable
+                self.wait_for("off", 7)
+                self.is_dark()
+                FakeLamp.on = True
+                self.wait_for("running", 5)
+                self.is_playing()
+
+                self.switch(False)
+                self.wait_for("off")
+                FakeLamp.changes = []
+                self.ask("POST", "/stop")
+                self.assertEqual((self.show.state, FakeLamp.on, FakeLamp.changes), ("stopped", False, []))  # stays off
+                self.begin()
+                self.is_playing()
+                self.ask("POST", "/stop")
+                self.assertEqual((FakeLamp.on, FakeLamp.scene), (True, "Cozy Glow"))  # not forgotten while it was off
+
+    def test_starting_lights_a_lamp_that_is_off(self):
+        FakeLamp.on = False
+        self.begin()
+        self.is_playing()
+
+    def test_scene_picked_while_off(self):
+        self.begin()
+        self.switch(False)
+        self.wait_for("off")
+        FakeLamp.changes = []
+        FakeLamp.scene, FakeLamp.on = "Ocean Breeze", True  # in the Nanoleaf app
+        self.wait_for("stopped")
+        self.assertIn("Ocean Breeze", self.show.message)
+        self.assertEqual((FakeLamp.scene, FakeLamp.changes, self.show.on), ("Ocean Breeze", [], True))
+
+    def test_on_and_off_without_a_show(self):
+        def settled(on):
+            end = time.monotonic() + 7
+            while (self.show.on, self.show.state) != (on, "stopped") and time.monotonic() < end:
+                self.show.glance()  # an open page does this
+                time.sleep(0.05)
+            self.assertEqual((self.show.on, self.show.state, self.show.message), (on, "stopped", ""))
+
+        settled(True)
+        self.switch(False)
+        settled(False)
+        self.assertFalse(FakeLamp.on)
+        FakeLamp.on = True  # the button on the cable
+        settled(True)
+        FakeLamp.on = False
+        settled(False)
+        self.switch(True)
+        settled(True)
+        self.assertEqual((FakeLamp.on, FakeLamp.scene), (True, "Cozy Glow"))
+        self.assertNotIn("select", [key for change in FakeLamp.changes for key in change])  # its scene was still there
+
+        for answers in {}, {"/effects/select": wrapped}:  # left under live control, so nothing would light it
+            FakeLamp.scene, FakeLamp.on, FakeLamp.answers = "*ExtControl*", False, answers
+            settings.write(settings.LAMP_FILE, {"ip": LAMP, "token": KEY, "scene": "Cozy Glow", "live": True})
+            self.show.on = False
+            self.switch(True)
+            settled(True)
+            self.assertEqual((FakeLamp.on, FakeLamp.scene), (True, "Cozy Glow"))
+            self.assertFalse(settings.read(settings.LAMP_FILE)["live"])
+
+        self.assertEqual(self.ask("POST", "/power", {"on": "yes"})[0], 404)
+        self.assertEqual(self.ask("POST", "/power", {})[0], 404)
+        self.assertEqual(self.ask("POST", "/power", {"on": False}, Origin="http://evil.example")[0], 403)
+        self.assertTrue(FakeLamp.on)
+        settings.write(settings.LAMP_FILE, {})
+        self.switch(True)
+        self.wait_for("unpaired")
+
+    def test_lamp_that_does_not_say_if_it_is_on(self):
+        for answer in ({}, None, [], {"on": 1}, {"on": {}}, b"on", HTTPStatus.NOT_FOUND):
+            with self.subTest(answer=answer):
+                FakeLamp.answers, FakeLamp.changes = {"/state/on": answer}, []
+                self.begin()
+                self.ask("POST", "/stop")
+                self.assertEqual((self.show.state, self.show.message, FakeLamp.scene), ("stopped", "", "Cozy Glow"))
+                self.assertEqual([list(change) for change in FakeLamp.changes], [["write"], ["select"]])
+        lamp = lamps.Lamp(LAMP, KEY)
+        self.addCleanup(lamp.close)
+        FakeLamp.answers = {"/state/on": {"value": False}}
+        self.assertIs(lamp.is_on(), False)
 
     def test_pairing(self):
         settings.write(settings.LAMP_FILE, {"ip": LAMP, "token": "OLD"})

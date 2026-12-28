@@ -25,8 +25,10 @@ class Show:
         self.lock = threading.Lock()
         self.thread = None
         self.stopping = threading.Event()
-        self.state = "stopped"  # stopped, starting, running, pairing, unpaired or error
+        self.state = "stopped"  # stopped, starting, running, off, switching, pairing, unpaired or error
         self.message = ""
+        self.on = None  # whether the lamp is lit, None until it is known
+        self.switched = self.looked = 0.0
         self.lamp = self.output = ""
         self.song = NowPlaying()
         self.test_until = 0.0
@@ -41,7 +43,24 @@ class Show:
         self.bpm, self.effect = 0.0, ""
 
     def start(self):
-        self._launch("starting", self._play)
+        if self.state == "off":
+            self._note(True)
+        else:
+            self._launch("starting", self._play)
+
+    def power(self, on):
+        """Switch the lamp itself on or off. A running show waits while it is off and then goes on."""
+        if self.state in ("running", "off"):
+            self._note(on)
+        else:
+            self._launch("switching", lambda: self._switch(on))
+
+    def glance(self):
+        """Notice the button on the lamp's cable while nothing plays. An open page keeps calling this."""
+        now = time.monotonic()
+        if self.state in ("stopped", "error") and now - self.looked > 3:
+            self.looked = now
+            threading.Thread(target=self._glance, daemon=True).start()
 
     def pair(self, ip=None, wait=120):
         self._launch("pairing", lambda: self._pair(ip, wait))
@@ -106,51 +125,132 @@ class Show:
             if not self.stopping.is_set():
                 self.message = "The lamp never opened its pairing window. Try again and tap Connect to API."
 
+    def _note(self, on):
+        self.on, self.switched = on, time.monotonic()
+
+    def _seen(self, on, began, switched):
+        """Believe what the lamp said, unless it was switched just before: some firmware is slow to notice."""
+        if on is not None and on != self.on and switched == self.switched and began - switched > 2:
+            self._note(on)
+
+    def _glance(self):
+        config = store.read(store.LAMP_FILE)
+        if not config.get("ip") or not config.get("token"):
+            return
+        lamp = lamps.Lamp(config["ip"], config["token"])
+        began, switched = time.monotonic(), self.switched
+        try:
+            on = lamp.is_on()
+            if self.state in ("stopped", "error"):
+                self._seen(on, began, switched)
+        except NETWORK_ERRORS:
+            pass
+        finally:
+            lamp.close()
+
     def _watch(self, lamp, done):
-        """Notice when the Nanoleaf app or another program takes the lamp over."""
-        while not done.wait(3):
+        """Notice when the Nanoleaf app or another program takes the lamp over, or someone switches it on or off."""
+        while not done.wait(1 if self.on is False else 3):
+            began, switched = time.monotonic(), self.switched
             try:
-                scene = lamp.scene()
+                scene, on = lamp.scene(), lamp.is_on()
             except NETWORK_ERRORS:
                 continue
-            if scene and not scene.startswith("*") and not done.is_set():
+            if done.is_set():
+                return
+            if not scene or scene.startswith("*"):
+                self._seen(on, began, switched)
+            else:
                 self.taken_over = True
                 self.message = f"The lamp was switched to {scene}. Press Start to take it back."
                 self.stopping.set()
+                self._note(True)
                 return
 
-    def _play(self):
+    def _connect(self):
+        """The lamp, what it says about itself, and the settings to reach it. Nothing if it isn't paired."""
         config = store.read(store.LAMP_FILE)
         if not config.get("ip") or not config.get("token"):
             self.state = "unpaired"
-            return
+            return None
         lamp, info = lamps.connect(config, lambda new: store.write(store.LAMP_FILE, new))
+        return lamp, info, {**config, "ip": lamp.ip}
+
+    @staticmethod
+    def _own_scene(lamp, config):
+        """The lamp's own scene, and whether it is still under live control, so that the scene is the saved one.
+
+        That happens after a crash, or if the lamp was off when the show ended.
+        """
+        scene = lamp.scene()
+        live = scene.startswith("*") or (not scene and config.get("live") is True)
+        return (lamps.scene_name(config.get("scene")) if live else scene), live
+
+    @staticmethod
+    def _give_back(lamp, config, scene, leds):
+        if scene:
+            lamp.show_scene(scene)
+        else:
+            lamp.send(np.tile(np.uint8(WARM_WHITE), (leds, 1)))
+        store.write(store.LAMP_FILE, {**config, "scene": scene, "live": False})
+
+    def _switch(self, on):
+        """Switch the lamp while no show is running."""
+        found = self._connect()
+        if not found:
+            return
+        lamp, _, config = found
+        try:
+            lamp.power(on)
+            self._note(on)
+            if on:
+                scene, live = self._own_scene(lamp, config)
+                if live:  # nothing sends it light, so it would stay dark
+                    self._give_back(lamp, config, scene, self.force_leds or lamp.led_count())
+        finally:
+            lamp.close()
+
+    def _play(self):
+        found = self._connect()
+        if not found:
+            return
+        lamp, info, config = found
         done, live = threading.Event(), False
         self.taken_over = False
         try:
-            scene = lamp.scene()
-            if scene.startswith("*"):  # still under live control, for example after a crash
-                scene = lamps.scene_name(config.get("scene"))
-            elif scene:
-                store.write(store.LAMP_FILE, {**config, "ip": lamp.ip, "scene": scene})
+            scene, _ = self._own_scene(lamp, config)
             leds = self.force_leds or lamp.led_count()
             self.lamp = info.get("name", "Lamp")
             if self.settings["source"] == "sound":
                 self._listen()
-            self.frame = np.zeros((leds, 3), np.uint8)
-            lamp.take_control()
-            live, self.state = True, "running"
-            threading.Thread(target=self._watch, args=(lamp, done), daemon=True).start()
-            self._loop(Stage(leds), lamp)
+            store.write(store.LAMP_FILE, {**config, "scene": scene, "live": True})
+            dark = self.on is False or lamp.is_on() is False
+            while not self.stopping.is_set():
+                self._note(True)
+                self.frame = np.zeros((leds, 3), np.uint8)
+                lamp.take_control()
+                if dark:
+                    lamp.power(True)
+                self.state = "running"
+                if not live:
+                    live = True
+                    threading.Thread(target=self._watch, args=(lamp, done), daemon=True).start()
+                self._loop(Stage(leds), lamp)
+                if self.on is False:
+                    lamp.power(False)
+                    self._stop_listening()
+                    self._rest()
+                    self.state, dark = "off", True
+                    while self.on is False and not self.stopping.wait(0.05):
+                        pass
         finally:
             done.set()
             self._stop_listening()
             try:
-                if live and not self.taken_over:
-                    if scene:
-                        lamp.show_scene(scene)
-                    else:
-                        lamp.send(np.tile(np.uint8(WARM_WHITE), (leds, 1)))
+                if live and self.taken_over:
+                    store.write(store.LAMP_FILE, {**config, "scene": scene, "live": False})
+                elif live and self.on is not False:  # a lamp that someone switched off stays off
+                    self._give_back(lamp, config, scene, leds)
             finally:
                 lamp.close()
 
@@ -172,7 +272,7 @@ class Show:
         waiting = deque()
         self.frames = self.beats = 0
         last = next_frame = last_reopen = time.perf_counter()
-        while not self.stopping.is_set():
+        while not self.stopping.is_set() and self.on is not False:
             next_frame += 1 / self.fps
             time.sleep(max(0, next_frame - time.perf_counter()))
             now = time.perf_counter()

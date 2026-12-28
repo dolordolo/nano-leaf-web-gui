@@ -162,6 +162,7 @@ You're done. Say what you installed: the `nano-leaf-web-gui` and `lamp-audio-ven
 | `"music_playing": false` while a song plays | `listening_to` shows which output it follows. In Windows sound settings, pick the output they are using, then wait 10 seconds |
 | "The lamp was switched to ..." | Someone picked a scene in the Nanoleaf app. Press **Start** on the page |
 | "'dict' object has no attribute 'startswith'" | This is an old version. [Update it](#if-it-was-downloaded-before), then do steps 4 and 5. The light doesn't need pairing again |
+| `"state": "off"` | The light was switched off. Press **Turn on** on the page, or the button on the light's cable |
 | Anything else, or the light stays dark or looks wrong | Run the [command below](#what-the-light-answers). Tell the person exactly what the message and the command say, and suggest they send both to whoever gave them this guide |
 
 ### What the light answers

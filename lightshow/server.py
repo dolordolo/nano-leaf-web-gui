@@ -66,7 +66,7 @@ class Panel(BaseHTTPRequestHandler):
     def snapshot(self):
         show, song = self.show, self.show.song
         return {"page": PAGE.stat().st_mtime_ns // 1_000_000, "presets": self.server.presets_version,
-                "state": show.state, "message": show.message, "lamp": show.lamp, "output": show.output,
+                "state": show.state, "message": show.message, "on": show.on, "lamp": show.lamp, "output": show.output,
                 "quiet": show.quiet, "settings": show.settings, "effect": show.effect,
                 "bpm": round(show.bpm), "meter": (show.meter * 100).round().astype(int).tolist(),
                 "leds": ["#%02x%02x%02x" % tuple(led) for led in show.frame.tolist()],
@@ -86,6 +86,7 @@ class Panel(BaseHTTPRequestHandler):
         """A short summary for scripts, such as an assistant that installs this for someone."""
         show = self.show
         return {"state": show.state, "message": show.message, "page": show.settings["source"], "light": show.lamp,
+                "light_is_on": show.on,
                 "leds": len(show.frame) if show.state == "running" else 0,
                 "listening_to": show.output, "music_playing": not show.quiet}
 
@@ -135,6 +136,7 @@ class Panel(BaseHTTPRequestHandler):
         self.end_headers()
         try:
             while True:
+                self.show.glance()
                 self.wfile.write(f"data: {json.dumps(self.snapshot())}\n\n".encode())
                 time.sleep(0.04)
         except OSError:
@@ -177,6 +179,8 @@ class Panel(BaseHTTPRequestHandler):
             show.start()
         elif self.path == "/stop":
             show.stop()
+        elif self.path == "/power" and isinstance(body, dict) and isinstance(body.get("on"), bool):
+            show.power(body["on"])
         elif self.path == "/test" and isinstance(body, dict):
             show.test_delay(body.get("on") is True)
         elif self.path == "/pair":

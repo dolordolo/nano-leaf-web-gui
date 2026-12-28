@@ -54,7 +54,7 @@ def run(args, show_settings):
     if show.state == "running":
         print(f"{show.lamp} is listening to {show.output}. Press Ctrl+C to stop.", flush=True)
     try:
-        while show.state == "running" and not (args.seconds and time.monotonic() - begin > args.seconds):
+        while show.state in ("running", "off") and not (args.seconds and time.monotonic() - begin > args.seconds):
             time.sleep(0.1)
     except KeyboardInterrupt:
         pass

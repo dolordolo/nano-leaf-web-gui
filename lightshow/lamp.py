@@ -113,6 +113,16 @@ class Lamp:
         """
         return scene_name(self._ask("effects/select"))
 
+    def is_on(self):
+        """True or False, or None if the lamp doesn't say. The button on its cable counts too."""
+        answer = self._ask("state/on")
+        while isinstance(answer, dict):  # {"on": {"value": true}}, or only the inner part
+            answer = answer.get("on", answer.get("value"))
+        return answer if isinstance(answer, bool) else None
+
+    def power(self, on):
+        self._call("PUT", "state", {"on": {"value": on}})
+
     def show_scene(self, name):
         self._call("PUT", "effects", {"select": name})
 
