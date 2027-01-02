@@ -30,7 +30,7 @@ class Show:
         self.on = None  # whether the lamp is lit, None until it is known
         self.switched = self.looked = 0.0
         self.lamp = self.output = ""
-        self.song = NowPlaying()
+        self.song = NowPlaying(lambda: self.settings["source"] == "sound")
         self.test_until = 0.0
         self.audio = None
         self._rest()

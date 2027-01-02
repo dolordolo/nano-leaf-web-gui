@@ -26,11 +26,28 @@ class PanelServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False  # on Windows, reuse would let two panels share the port
 
-    def __init__(self, show, port=PORT):
+    def __init__(self, show, port=PORT, patience=None):
+        """Without an open page and a show, it ends after this many seconds, or never."""
         super().__init__(("127.0.0.1", port), Panel)
-        self.show = show
+        self.show, self.patience = show, patience
+        self.pages, self.counting = 0, threading.Lock()  # how many pages are open now
+        self.used = time.monotonic()
         self.saving = threading.Lock()
         self.presets, self.presets_version = presets.load(), 1
+
+    def service_actions(self):
+        """Python calls this a few times a second. Nothing should take memory for days after the show ended."""
+        if self.pages or self.show.state not in ("stopped", "error"):
+            self.used = time.monotonic()
+        elif self.patience and time.monotonic() - self.used > self.patience:
+            self.end()
+
+    def end(self):
+        threading.Thread(target=self.shutdown, daemon=True).start()  # it waits for the loop that calls this
+
+    def count(self, change):
+        with self.counting:
+            self.pages += change
 
     def handle_error(self, request, client_address):
         if not isinstance(sys.exception(), ConnectionError) and sys.stderr:  # closed tabs are fine
@@ -105,6 +122,7 @@ class Panel(BaseHTTPRequestHandler):
                 .replace("/*OPTIONS*/null", json.dumps(options)))
 
     def do_GET(self):
+        self.server.used = time.monotonic()
         path = self.path.partition("?")[0]
         if not self.allowed():
             self.reply(403)
@@ -134,6 +152,7 @@ class Panel(BaseHTTPRequestHandler):
         self.send_header("Connection", "close")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
+        self.server.count(1)
         try:
             while True:
                 self.show.glance()
@@ -141,8 +160,11 @@ class Panel(BaseHTTPRequestHandler):
                 time.sleep(0.04)
         except OSError:
             pass  # the tab was closed
+        finally:
+            self.server.count(-1)
 
     def do_POST(self):
+        self.server.used = time.monotonic()
         size = self.headers.get("Content-Length", "")
         if not self.allowed() or self.headers.get("Content-Type") != "application/json" \
                 or not size.isdigit() or int(size) > 32768:
@@ -187,7 +209,7 @@ class Panel(BaseHTTPRequestHandler):
             show.pair()
         elif self.path == "/quit":
             show.stop()
-            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            self.server.end()
         else:
             return self.reply(404)
         self.reply(200, json.dumps(self.snapshot()).encode())

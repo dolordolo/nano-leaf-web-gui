@@ -8,9 +8,9 @@
 """
 import argparse
 import json
+import os
 import sys
 import time
-import webbrowser
 
 from . import lamp as lamps
 from . import settings as store
@@ -20,18 +20,28 @@ from .server import PORT, PanelServer
 from .show import Show
 
 
+PATIENCE = 600  # the panel quits this many seconds after the show was stopped and the last page closed
+
+
+def open_page(address):
+    try:
+        os.startfile(address)
+    except OSError:
+        print("Windows has no browser set up. Open that address in any browser.", flush=True)
+
+
 def gui(args, show_settings):
     address = f"http://127.0.0.1:{PORT}/"
     show = Show(show_settings, args.fps, args.leds)
     try:
-        server = PanelServer(show)
+        server = PanelServer(show, patience=PATIENCE)
     except OSError:  # the panel is already running, just show it
-        webbrowser.open(address)
+        open_page(address)
         return
     show.start()
     print(f"Control panel: {address}", flush=True)
     if not args.no_browser:
-        webbrowser.open(address)
+        open_page(address)
     try:
         server.serve_forever(0.2)
     except KeyboardInterrupt:

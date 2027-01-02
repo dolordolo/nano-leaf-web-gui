@@ -27,7 +27,7 @@ Want an AI agent to install it for you? Give it [guide.md](guide.md).
 - Double-click `Start lamp.bat` whenever you want the panel.
 - **Sound** and **Effects** at the top change the page, and the lamp changes with it.
 - **Turn off** switches the lamp itself off, and **Turn on** goes on where it was. The button on the lamp's cable does the same.
-- The show keeps running when you close the browser tab. **Quit** ends it and puts your scene back.
+- The show keeps running when you close the browser tab. **Quit** ends it and puts your scene back. After you press **Stop** and close the page, it quits by itself within about 10 minutes.
 - To line the light up with the sound, use **Test delay** under Tuning. Bluetooth headphones usually need it.
 - The Nanoleaf app can stay closed. Turn off Orchestrator in Nanoleaf Desktop, because both would control the light.
 

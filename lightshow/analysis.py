@@ -161,7 +161,7 @@ class Analyser:
         self.levels = np.maximum(level, self.levels * _fade((0.14, 0.18, 0.10)))
 
         # Each band is judged partly against itself, so cymbals show up next to a heavy bass line.
-        bands = np.sqrt(self.filters @ (mag * mag)) * self.tilt
+        bands = np.sqrt(np.einsum("ij,j->i", self.filters, mag * mag)) * self.tilt  # @ would reserve 30 MB
         self.band_peaks = np.maximum(np.maximum(bands, self.band_peaks * _fade(10)), QUIET / 2)
         level = np.sqrt(bands / (0.15 * self.band_peaks.max() + 0.85 * self.band_peaks))
         self.band_means += (level - self.band_means) * (1 - _fade(1.5))

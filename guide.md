@@ -144,7 +144,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ~\nano-leaf-web-gu
 Then tell them:
 
 - To start it later, double-click **Lamp control** on the desktop, or `Start lamp.bat` in the `nano-leaf-web-gui` folder in their user folder. It doesn't start with Windows by itself.
-- Closing the browser tab doesn't stop the light show. **Quit** on the page does, and it puts the light back to its normal scene.
+- Closing the browser tab doesn't stop the light show. **Quit** on the page does, and it puts the light back to its normal scene. Ten minutes after the show was stopped and the page closed, the program quits by itself.
 - The Nanoleaf app can stay closed. If they use Nanoleaf Desktop, Orchestrator should be off.
 
 You're done. Say what you installed: the `nano-leaf-web-gui` and `lamp-audio-venv` folders in their user folder, and Python if you installed it.

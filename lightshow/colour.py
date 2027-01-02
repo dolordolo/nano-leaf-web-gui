@@ -95,6 +95,19 @@ PALETTES = {key: {"group": group, "name": name, "colours": colours.split()} for 
     ("One color", "white", "White", "#fff4ea"),
 )}
 
+
+# The next two do what @ and np.linalg.inv do, without the 30 MB those reserve.
+
+def _times(rows, matrix):
+    """Every row multiplied by a 3 by 3 matrix."""
+    return np.einsum("...j,ij->...i", rows, matrix)
+
+
+def _inverse(m):
+    sides = np.stack((np.cross(m[1], m[2]), np.cross(m[2], m[0]), np.cross(m[0], m[1])), axis=1)
+    return sides / (m[0] * sides[:, 0]).sum()
+
+
 # Linear sRGB to OKLab and back, by Björn Ottosson (public domain).
 TO_LMS = np.array([[0.4122214708, 0.5363325363, 0.0514459929],
                    [0.2119034982, 0.6806995451, 0.1073969566],
@@ -102,16 +115,16 @@ TO_LMS = np.array([[0.4122214708, 0.5363325363, 0.0514459929],
 TO_LAB = np.array([[0.2104542553, 0.7936177850, -0.0040720468],
                    [1.9779984951, -2.4285922050, 0.4505937099],
                    [0.0259040371, 0.7827717662, -0.8086757660]])
-FROM_LAB, FROM_LMS = np.linalg.inv(TO_LAB), np.linalg.inv(TO_LMS)
+FROM_LAB, FROM_LMS = _inverse(TO_LAB), _inverse(TO_LMS)
 
 
 def to_oklab(rgb):
     linear = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
-    return np.cbrt(linear @ TO_LMS.T) @ TO_LAB.T
+    return _times(np.cbrt(_times(linear, TO_LMS)), TO_LAB)
 
 
 def from_oklab(lab):
-    linear = np.clip((lab @ FROM_LAB.T) ** 3 @ FROM_LMS.T, 0, 1)
+    linear = np.clip(_times(_times(lab, FROM_LAB) ** 3, FROM_LMS), 0, 1)
     return np.where(linear <= 0.0031308, linear * 12.92, 1.055 * linear ** (1 / 2.4) - 0.055)
 
 
@@ -124,15 +137,20 @@ def swatch(colours, steps=24):
     if len(colours) == 1:
         return list(colours)
     at = np.linspace(0, (len(colours) - 1) / len(colours) * STEPS, steps).astype(int)
-    return ["#%02x%02x%02x" % tuple(c) for c in (gradient(tuple(colours))[at] * 255).round().astype(int).tolist()]
+    return ["#%02x%02x%02x" % tuple(c) for c in (_loop(colours)[at] * 255).round().astype(int).tolist()]
 
 
 def is_colour(text):
     return isinstance(text, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", text) is not None
 
 
-@lru_cache(maxsize=128)
+@lru_cache(maxsize=32)
 def gradient(colours):
+    """The loop of a palette, kept for the next frame."""
+    return _loop(colours)
+
+
+def _loop(colours):
     """STEPS colours (0 to 1) that run through the palette and loop back to its start.
 
     Mixing in OKLab keeps the hues between two colours natural. It also greys them a little, which

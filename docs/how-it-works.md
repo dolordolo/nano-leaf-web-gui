@@ -13,6 +13,14 @@ On a simulated drum, the light command goes out about 40 ms after the hit with n
 
 The panel only answers this PC, and only its own page. The light's access key is saved in `lamp.json`, your choices in `settings.json` and your presets in `presets.json`. Git ignores all three.
 
+## Memory
+
+The program takes about 26 MB on the Effects page and 35 MB on the Sound page. Three things keep it there, and `tests/test_memory.py` checks the first two:
+
+- numpy's matrix library sets aside about 30 MB for each processor core when it loads. `lightshow/__init__.py` limits it to one, and the few matrix products use `np.einsum`, which doesn't need it at all. So avoid `@`, `np.dot` and `np.linalg` here.
+- The part that reads the current song and its cover only loads once the Sound page is used.
+- When the show is stopped or failed and no page is open, the program quits after 10 minutes.
+
 ## Effects that follow sound
 
 | Effect | What it does |

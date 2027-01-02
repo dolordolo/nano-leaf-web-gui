@@ -1,5 +1,6 @@
 """A short made-up drum loop, used to draw the effect previews and by the tests."""
 from functools import lru_cache
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -45,7 +46,7 @@ class _Moment:
     """What an Analyser knew at one point in time."""
 
     def __init__(self, a):
-        keep = lambda o: type("Values", (), {k: v for k, v in vars(o).items() if not isinstance(v, np.ndarray)})()
+        keep = lambda o: SimpleNamespace(**{k: v for k, v in vars(o).items() if not isinstance(v, np.ndarray)})
         self.kick, self.snare, self.hat, self.tempo = map(keep, (a.kick, a.snare, a.hat, a.tempo))
         self.tempo.bpm = a.tempo.bpm
         self.levels, self.spectrum = a.levels.copy(), a.spectrum.copy()

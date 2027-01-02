@@ -5,7 +5,6 @@ import re
 import socket
 import struct
 import time
-from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
@@ -165,6 +164,8 @@ def _answers(ip):
 
 def discover(near):
     """Addresses on the local network that look like a Nanoleaf light."""
+    from concurrent.futures import ThreadPoolExecutor  # rarely needed, so it only takes memory then
+
     with ThreadPoolExecutor(64) as pool:
         return [ip for ip in pool.map(_answers, neighbours(near)) if ip]
 

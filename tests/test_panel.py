@@ -423,6 +423,28 @@ class Panel(unittest.TestCase):
         with mock.patch.object(lamps, "request", side_effect=[["no lamp"], "no lamp", {"auth_token": KEY}]):
             self.assertEqual(lamps.pair(["a", "b", "c"], 5), {"ip": "c", "token": KEY})
 
+    def test_quits_when_nobody_uses_it(self):
+        ended = lambda seconds: self.serving.join(seconds) or not self.serving.is_alive()
+        page = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=12)
+        page.request("GET", "/events")
+        events = page.getresponse()
+        events.readline()
+        self.server.patience = 0.4
+        self.assertFalse(ended(1), "quit although a page was open")
+        self.begin()
+        events.close()
+        page.close()
+        self.assertFalse(ended(1), "quit although the show was running")
+        self.ask("POST", "/power", {"on": False})
+        self.wait_for("off")
+        self.assertFalse(ended(1), "quit although the lamp's button would resume the show")
+        self.ask("POST", "/stop")
+        for _ in range(5):
+            self.assertFalse(ended(0.2), "quit although something still asked")
+            self.ask("GET", "/status")
+        self.assertTrue(ended(3), "still running")
+        self.assertEqual(self.server.pages, 0)
+
     def test_what_the_lamp_answers(self):
         """The text people send to someone who helps. It must not tell whose lamp it is."""
         def output():
