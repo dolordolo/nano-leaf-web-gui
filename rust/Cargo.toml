@@ -1,0 +1,23 @@
+[package]
+name = "lightshow"
+version = "2.0.0"
+edition = "2024"
+description = "A music light show for Nanoleaf Matter Wi-Fi lights, driven by Windows audio"
+publish = false
+
+# No packages from the internet: everything the program needs is in this folder or part of Windows.
+[dependencies]
+
+[features]
+# Swaps the PC's sound for a made-up drum and adds ways to steer it. Only for the tests.
+testing = []
+
+[[bin]]
+name = "lamp-control"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true

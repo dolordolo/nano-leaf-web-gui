@@ -1,0 +1,3 @@
+# Puts Microsoft's C library inside the program, so nobody has to install it.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

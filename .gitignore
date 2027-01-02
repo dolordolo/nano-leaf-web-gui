@@ -5,3 +5,7 @@ presets.json
 
 __pycache__/
 .venv/
+
+# The Rust version: what the compiler makes, and the finished program
+rust/target/
+*.exe

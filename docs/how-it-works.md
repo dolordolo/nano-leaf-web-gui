@@ -81,6 +81,10 @@ These stand still:
 
 Write a class in `lightshow/effects.py` with a `name`, a `hint` and a `draw` method that returns one color per LED, then add it to `EFFECTS`. For one without sound, use `lightshow/scenes.py` and `SCENES`. The panel picks it up and draws its preview by itself.
 
+## The Rust version
+
+The same program in Rust is in [rust](../rust/README.md). It takes a tenth of the memory and needs no Python.
+
 ## Without the panel
 
 The Python environment is in `%USERPROFILE%\lamp-audio-venv`. In PowerShell, from the project folder:
