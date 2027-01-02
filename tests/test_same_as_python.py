@@ -1,23 +1,30 @@
-"""The Rust version hears and draws the same as the Python version, from the same sound and random numbers.
+"""This program hears, draws and tells its page the same as the Python version, which is kept in old-python.
 
-Build it first, in the rust folder: cargo build --release --example draw
+Build these first:
+  cargo build --release --example draw
+  cargo build --release --features testing --target-dir target/testing
 """
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
-from lightshow import colour, demo, settings
-from lightshow.analysis import Analyser
-from lightshow.audio import FFT_SIZE
-from lightshow.effects import EFFECTS
-from lightshow.scenes import SCENES, SILENCE
-from lightshow.stage import Stage, without_sound
+from tests.tools import ROOT, AppTest
 
-DRAW = Path(__file__).resolve().parent.parent / "rust" / "target" / "release" / "examples" / "draw.exe"
+sys.path.append(str(ROOT / "old-python"))
+from lightshow import colour, demo, server, settings, show  # noqa: E402
+from lightshow.analysis import Analyser  # noqa: E402
+from lightshow.audio import FFT_SIZE  # noqa: E402
+from lightshow.effects import EFFECTS  # noqa: E402
+from lightshow.scenes import SCENES, SILENCE  # noqa: E402
+from lightshow.stage import Stage, without_sound  # noqa: E402
+
+DRAW = ROOT / "target" / "release" / "examples" / "draw.exe"
 FPS = 30
 SECONDS = 20
 
@@ -57,7 +64,7 @@ class SamePicture(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if not DRAW.exists():
-            raise unittest.SkipTest("the Rust version isn't built")
+            raise unittest.SkipTest("the drawing tool isn't built")
         sound = song()
         cls.moments, heard = zip(*listen(sound))
         cls.heard = np.array(heard)
@@ -117,6 +124,32 @@ class SamePicture(unittest.TestCase):
         values = sum(j["leds"] * j["frames"] * 3 for j in self.jobs)
         print(f"{len(self.jobs)} runs, {values:,} color values, {slightly} differ, by {max(w[0] for w in worst.values())} of 255 at most")
         self.assertEqual({k: w for k, w in worst.items() if w[1] > 0}, {})
+
+
+class SamePage(AppTest):
+    def test_what_the_page_is_told(self):
+        """What the page is told when it loads, and while it is open, has the same parts."""
+        with mock.patch.object(show, "NowPlaying", return_value=mock.Mock(title="", artist="", cover=None, colours=None, version=0)):
+            mine = server.PanelServer(show.Show(settings.DEFAULTS), port=0)
+        panel = server.Panel.__new__(server.Panel)
+        panel.server = mine
+        self.write("settings.json", {})
+        self.begin()
+        for page in ("sound", "effects"):
+            theirs = self.ask("GET", f"/{page}")[1].decode()
+            options = [json.JSONDecoder().raw_decode(text, text.index('{"page"'))[0] for text in (panel.page(page), theirs)]
+            if page == "sound":  # Python also sends these, but the page doesn't use them
+                del options[0]["defaults"]["source"], options[0]["defaults"]["effects"]
+            self.assertEqual(*options)
+            self.assertEqual([list(o["effects"]) + list(o["palettes"]) for o in options][0], list(options[1]["effects"]) + list(options[1]["palettes"]))
+        event, wanted = self.snapshot(), panel.snapshot()
+        self.assertEqual(event.keys(), wanted.keys())
+        self.assertEqual(event["settings"], wanted["settings"])
+        self.assertEqual(event["song"].keys(), wanted["song"].keys())
+        for path, pictures in (("/previews", 11), ("/previews/effects", 19)):
+            found = json.loads(self.ask("GET", path)[1])
+            self.assertEqual([len(found)] + [len(p) for p in found.values()], [pictures] + [60 * 24 * 4] * pictures)
+        mine.server_close()
 
 
 if __name__ == "__main__":

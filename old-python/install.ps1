@@ -1,7 +1,5 @@
 # Sets up what the light show needs, for this Windows user only. No admin rights, safe to run again.
 # Ends with a line that starts with OK or PROBLEM.
-param([switch]$Shortcut)
-
 $venv = Join-Path $env:USERPROFILE 'lamp-audio-venv'
 $venvPython = Join-Path $venv 'Scripts\python.exe'
 $ready = Join-Path $venv 'ready.txt'
@@ -42,12 +40,4 @@ Pop-Location
 if (-not $works) { Stop-Setup 'The packages installed, but the program does not load.' }
 Set-Content -Path $ready -Value 'ok'
 
-if ($Shortcut) {
-    $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Lamp control.lnk'))
-    $link.TargetPath = Join-Path $PSScriptRoot 'Start lamp.bat'
-    $link.WorkingDirectory = $PSScriptRoot
-    $link.WindowStyle = 7
-    $link.Save()
-    Write-Output 'Added "Lamp control" to the desktop.'
-}
 Write-Output 'OK: setup is complete.'

@@ -15,8 +15,7 @@ WORK = """
 import ctypes, json, sys
 from lightshow import __main__, demo, settings, show
 
-player = show.Show(settings.load({}))  # as the Effects page does it
-player.settings = {**player.settings, "source": "effects"}
+player = show.Show({**settings.DEFAULTS, "source": "effects"})  # as the Effects page does it
 drawn = demo.previews(player.settings), demo.scene_previews(player.settings["effects"])
 numbers = (ctypes.c_size_t * 10)(80)  # PROCESS_MEMORY_COUNTERS_EX, the last one is the private memory
 handle = ctypes.c_void_p(-1)  # this process

@@ -1,4 +1,4 @@
-//! Draws effects to a file, so tests/test_same_picture.py can compare them with the Python version.
+//! Draws effects to a file, so tests/test_same_as_python.py can compare them with the Python version.
 //! draw <jobs.json> <sound.f32> <out.bin>
 use lightshow::colour::{Colour, from_picture, gradient, swatch};
 use lightshow::demo::moments_of;

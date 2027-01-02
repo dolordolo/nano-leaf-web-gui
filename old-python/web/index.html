@@ -1,0 +1,1112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lamp control</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='6.5' y='1' width='3' height='12' rx='1.5' fill='%2300b4ff'/><rect x='4' y='13' width='8' height='2' rx='1' fill='%238a93ab'/></svg>">
+<style>
+  :root {
+    color-scheme: dark;
+    --wall: #151a28;
+    --floor: #0f1320;
+    --line: #2b3247;
+    --raised: #1e2436;
+    --text: #e8ebf3;
+    --muted: #9aa3ba;
+    --warn: #ffc46b;
+    --lamp: linear-gradient(#2b3247, #2b3247);
+    --display: Bahnschrift, "Segoe UI Variable Display", "Segoe UI", sans-serif;
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    font-size: 16px;
+    line-height: 1.45;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--wall); color: var(--text);
+    display: grid; grid-template-columns: minmax(250px, 1fr) minmax(0, 50rem) minmax(0, 0.25fr);
+  }
+  p { margin: 0; }
+  button, select { font: inherit; color: inherit; cursor: pointer; border-radius: 10px; }
+  .quiet { background: none; border: 0; box-shadow: inset 0 0 0 1px var(--line); padding: 0.45rem 0.9rem; }
+  .quiet:hover { background: var(--raised); }
+  :focus-visible, label:has(> input.pick:focus-visible) { outline: 3px solid #7fb2ff; outline-offset: 3px; }
+
+  /* The lamp in its corner of the room */
+  .room { position: sticky; top: 0; height: 100vh; background: var(--wall); }
+  .room::before {
+    content: ""; position: absolute; inset: 80% 0 0;
+    background: linear-gradient(90deg, var(--floor) 45%, transparent);
+  }
+  .bar, .glow { position: absolute; left: 50%; bottom: 20%; background: var(--lamp); transform: translateX(-50%); }
+  .bar { width: 14px; height: 66%; border-radius: 7px; }
+  .glow { width: 180px; height: 70%; border-radius: 90px; filter: blur(52px); opacity: 0; mix-blend-mode: screen; }
+  .lit .glow { opacity: 0.65; }
+  .base {
+    position: absolute; left: 50%; bottom: calc(20% - 9px); width: 92px; height: 11px;
+    transform: translateX(-50%); border-radius: 6px; background: #39415a;
+  }
+  .canvas {  /* a wide invisible strip over the lamp, to paint on */
+    position: absolute; left: 50%; bottom: 20%; width: 110px; height: 66%; transform: translateX(-50%);
+    cursor: crosshair; touch-action: none; user-select: none;
+  }
+  .playing {
+    position: absolute; left: 1.5rem; right: 1.5rem; bottom: 1.5rem; margin: 0 auto; max-width: 20rem;
+    display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.15rem 0.8rem; align-items: center;
+  }
+  .playing img { grid-row: span 2; width: 52px; height: 52px; border-radius: 6px; object-fit: cover; }
+  .playing p { grid-column: 2; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.3; }
+  .playing.bare p { grid-column: 1 / -1; text-align: center; }
+  .playing p + p { color: var(--muted); font-size: 0.9rem; }
+
+  /* Controls */
+  main { position: relative; z-index: 1; padding: 0 2rem 3rem 0; min-width: 0; }
+  .top {
+    position: sticky; top: 0; z-index: 3; background: var(--wall); padding: 1.6rem 0 1rem; margin-bottom: 1.4rem;
+    border-bottom: 1px solid var(--line);
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.2rem 1.5rem; align-items: center;
+  }
+  h1 { font: 600 1.7rem/1.15 var(--display); margin: 0; }
+  h2 { font: 600 1.25rem/1.2 var(--display); margin: 0; }
+  .title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 1.2rem; }
+  nav { display: flex; gap: 1.1rem; }
+  nav a { color: var(--muted); text-decoration: none; padding: 0.2rem 0; }
+  nav a:hover { color: var(--text); text-decoration: underline; text-underline-offset: 4px; }
+  .pages { gap: 3px; padding: 3px; border-radius: 11px; background: var(--floor); align-self: center; }
+  .pages a { padding: 0.28rem 0.95rem; border-radius: 8px; font-weight: 600; }
+  .pages a:hover { text-decoration: none; background: var(--raised); }
+  .pages a[aria-current] { background: var(--text); color: #121624; }
+  .status { grid-column: 1; color: var(--muted); overflow-wrap: anywhere; }
+  .status.warn { color: var(--warn); }
+  .buttons { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.6rem; }
+  .power {
+    min-width: 8rem; padding: 0.7rem 1.4rem;
+    border: 0; background: var(--text); color: #121624; font-weight: 600;
+  }
+  .power.on { background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+  .power:disabled { opacity: 0.55; cursor: default; }
+  .power svg { width: 1.05em; height: 1.05em; margin-right: 0.5em; vertical-align: -0.14em; }
+
+  section { margin-bottom: 2.4rem; scroll-margin-top: 9.6rem; }
+  .heading { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-bottom: 0.9rem; }
+  .heading > :last-child:not(h2) { margin-left: auto; }
+  .bpm { color: var(--muted); font-family: var(--display); font-variant-numeric: tabular-nums; }
+  .meter { display: block; width: 100%; height: 44px; margin-bottom: 1rem; }
+
+  .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  #naming, #preset-new { margin-left: auto; }
+  #naming input {
+    font: inherit; color: inherit; background: var(--floor); border: 1px solid var(--line); border-radius: 8px;
+    padding: 0.4rem 0.65rem; min-width: 0; width: 13rem;
+  }
+  .solid { border: 0; background: var(--text); color: #121624; font-weight: 600; padding: 0.45rem 1rem; }
+  #presets { position: relative; }
+  .empty { color: var(--muted); }
+  .preset { width: 100%; border: 0; text-align: left; font: inherit; color: inherit; }
+  .tile.preset canvas { height: 34px; }
+  .preset b { display: block; padding-right: 1.1rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .preset[aria-pressed=true]::after { box-shadow: inset 0 0 0 2px var(--text); }
+  .preset kbd { position: absolute; right: 0.7rem; bottom: 0.6rem; font: 0.82rem var(--display); color: var(--muted); }
+  .bar-text { color: var(--muted); margin-right: 0.4rem; overflow-wrap: anywhere; }
+  #preset-bar { margin-top: 0.8rem; min-height: 2.4rem; }
+  #preset-bar button { font-size: 0.92rem; padding: 0.35rem 0.8rem; border-radius: 8px; }
+  #preset-bar button:disabled { opacity: 0.4; cursor: default; }
+  .note { position: absolute; top: calc(100% + 0.35rem); color: var(--muted); } /* in the gap, so nothing jumps */
+  .note button { background: none; border: 0; padding: 0 0.3rem; color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+  @media (hover: none) { .preset kbd { display: none; } }
+
+  .grid { display: grid; gap: 0.6rem; }
+  .effects { grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
+  .swatches { grid-template-columns: repeat(auto-fill, minmax(8.6rem, 1fr)); }
+  .tile {
+    position: relative; display: block; cursor: pointer; overflow: hidden;
+    background: var(--raised); border-radius: 10px; padding: 0.55rem 0.7rem 0.6rem; line-height: 1.3;
+  }
+  .tile::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--line); pointer-events: none; }
+  .tile:has(:checked)::after { box-shadow: inset 0 0 0 2px var(--text); }
+  .tile:hover { background: #252c41; }
+  .tile.now::after { box-shadow: inset 0 0 0 2px var(--muted); }
+  .pick { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+  .tile canvas, .tile .art {
+    display: block; width: calc(100% + 1.4rem); height: 56px; margin: -0.55rem -0.7rem 0.5rem;
+    background: #05070c;
+  }
+  .tile .art { background: linear-gradient(90deg, #ff2a00, #ff8a00, #30d158, #00b4ff, #7a3cff, #ff2fa0); }
+  .tile b { font-weight: 600; }
+  .tile small { display: block; color: var(--muted); font-size: 0.82rem; }
+  .strip { display: block; height: 12px; border-radius: 6px; margin-bottom: 0.45rem; }
+  .group { margin: 1.1rem 0 0.5rem; color: var(--muted); font-size: 0.92rem; font-weight: 600; }
+  .special { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  .mix { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; margin-top: 0.7rem; }
+  .stop { position: relative; }
+  .stop input {
+    display: block; width: 46px; height: 46px; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 50%;
+  }
+  .stop input::-webkit-color-swatch-wrapper { padding: 0; }
+  .stop input::-webkit-color-swatch, .stop input::-moz-color-swatch { border: 2px solid var(--line); border-radius: 50%; }
+  .stop button {
+    position: absolute; top: -7px; right: -7px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%;
+    background: var(--text); color: #121624; font-size: 0.95rem; line-height: 1;
+  }
+
+  .kind { margin: 1.3rem 0 0.6rem; }
+  .kind:first-child { margin-top: 0; }
+  .painter { margin-top: 1rem; padding: 1.1rem 1.2rem 1.2rem; background: var(--raised); border-radius: 12px; }
+  .spots { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; height: 58px; touch-action: none; user-select: none; cursor: crosshair; }
+  .spots button { border: 0; padding: 0; min-width: 0; border-radius: 3px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1); cursor: inherit; }
+  .spots button:first-child { border-radius: 9px 3px 3px 9px; }
+  .spots button:last-child { border-radius: 3px 9px 9px 3px; }
+  .ends { display: flex; justify-content: space-between; margin: 0.3rem 0 1rem; color: var(--muted); font-size: 0.88rem; }
+  .brushes { display: flex; flex-wrap: wrap; gap: 0.55rem; align-items: center; margin-bottom: 1rem; }
+  .dot { width: 34px; height: 34px; padding: 0; border: 2px solid var(--line); border-radius: 50%; }
+  .dot[aria-pressed=true] { outline: 2px solid var(--text); outline-offset: 2px; }
+  .dot.off { background: linear-gradient(135deg, #05070c 46%, var(--muted) 46% 54%, #05070c 54%); }
+  .painter .actions { margin-bottom: 0.9rem; }
+  .painter select.quiet, .mix select.quiet { background: var(--raised); }
+  .painter .quiet:hover { background: #2a3249; }
+  .painter .quiet:disabled { opacity: 0.4; cursor: default; }
+  #mix-note button { background: none; border: 0; padding: 0 0.3rem; color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+  #mix-note:not(:empty), #own-note { margin-top: 0.7rem; }
+
+  .dials { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.3rem 2.2rem; }
+  .row { display: grid; grid-template-columns: 1fr auto; align-items: baseline; align-content: start; }
+  .row label { font-weight: 600; }
+  .row output { font-family: var(--display); font-variant-numeric: tabular-nums; }
+  .row input, .row p { grid-column: 1 / -1; }
+  .row p { color: var(--muted); font-size: 0.88rem; }
+  input[type=range] { width: 100%; height: 28px; margin: 0.15rem 0 0; accent-color: var(--text); cursor: pointer; }
+  .row:has(input:disabled) { opacity: 0.45; }
+  .row input:disabled { cursor: default; }
+  body.page-effects [data-sound] { display: none; }
+  .row .quiet { justify-self: start; margin-top: 0.6rem; font-size: 0.92rem; }
+  .row .quiet:disabled { opacity: 0.45; cursor: default; }
+  dialog {
+    width: min(31rem, calc(100% - 2rem)); padding: 1.6rem 1.7rem; border: 1px solid var(--line); border-radius: 14px;
+    background: var(--raised); color: var(--text);
+  }
+  dialog::backdrop { background: rgb(8 10 18 / 0.72); }
+  dialog p { margin-top: 0.7rem; }
+  .now-delay { font: 600 2.6rem/1 var(--display); font-variant-numeric: tabular-nums; margin-top: 1.3rem; }
+  .question { font-weight: 600; margin-top: 1.4rem; }
+  .answers { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-top: 0.6rem; }
+  .answers button { padding: 0.7rem 0.8rem; background: var(--wall); }
+  .answers small { display: block; color: var(--muted); font-size: 0.82rem; }
+  .test-note { color: var(--warn); min-height: 1.45em; }
+  dialog .actions { margin-top: 1.1rem; }
+  dialog .solid { padding: 0.6rem 1.2rem; }
+  .extras { display: flex; flex-wrap: wrap; gap: 0.9rem 2.2rem; margin-top: 1.5rem; }
+  .check { display: flex; gap: 0.6rem; align-items: center; cursor: pointer; }
+  .check small { display: block; color: var(--muted); font-size: 0.88rem; }
+  .check input { width: 1.15rem; height: 1.15rem; accent-color: var(--text); margin: 0; }
+
+  .pairing { background: var(--raised); border-radius: 12px; padding: 1.4rem 1.5rem; }
+  .pairing ol { margin: 0.8rem 0 1.2rem; padding-left: 1.3rem; display: grid; gap: 0.35rem; }
+  .pairing .power { padding: 0.65rem 1.3rem; }
+
+  footer {
+    border-top: 1px solid var(--line); padding-top: 1.2rem; color: var(--muted); font-size: 0.9rem;
+    display: flex; flex-wrap: wrap; gap: 0.8rem 1.5rem; align-items: center; justify-content: space-between;
+  }
+  footer .quiet { color: var(--text); }
+  body.gone main > :not(.top), body.gone .buttons, body.gone .playing, body.gone nav { display: none; }
+  body.unpaired .controls { display: none; }
+
+  @media (max-width: 860px) {
+    body { display: block; }
+    section { scroll-margin-top: 13rem; }
+    .room { height: 84px; background: var(--floor); z-index: 4; overflow: hidden; }
+    .room::before, .base, .playing { display: none; }
+    .bar { width: min(82%, 460px); height: 12px; bottom: 36px; }
+    .glow { width: 84%; height: 60px; bottom: 12px; filter: blur(28px); }
+    .canvas { width: min(82%, 460px); height: 70px; bottom: 7px; }
+    main { padding: 0 1.1rem 2.5rem; }
+    .top { top: 84px; padding: 0.9rem 0 0.8rem; }
+    .status { font-size: 0.92rem; }
+    .power { min-width: 6.5rem; padding: 0.7rem 1rem; }
+    .buttons { flex-direction: column; gap: 0.4rem; }
+    .buttons .power { padding: 0.5rem 0.9rem; }
+  }
+  @media (max-width: 560px) {
+    .effects { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .swatches { grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); }
+    .dials { grid-template-columns: minmax(0, 1fr); }
+    nav:not(.pages) { gap: 0.8rem; }
+    section { scroll-margin-top: 17rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { .glow { display: none; } }
+  @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+</head>
+<body>
+<div class="room">
+  <div class="glow"></div><div class="base"></div><div class="bar"></div><div class="canvas" id="lamp-canvas" hidden></div>
+  <div class="playing" id="playing" data-sound hidden><img id="cover" alt=""><p id="title"></p><p id="artist"></p></div>
+</div>
+
+<main>
+  <div class="top">
+    <div class="title"><h1>Lamp control</h1>
+      <nav class="pages controls" aria-label="Pages"><a href="/sound">Sound</a><a href="/effects">Effects</a></nav>
+      <nav class="controls" aria-label="Sections"><a href="#presets">Presets</a><a href="#effect">Effect</a><a href="#colors">Colors</a><a href="#tuning">Tuning</a></nav></div>
+    <p class="status" id="status" role="status">Connecting...</p>
+    <div class="buttons">
+      <button class="power on" id="lamp" hidden><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 1.5v6M4.4 3.6a5.8 5.8 0 1 0 7.2 0"/></svg><span id="lamp-text">Turn off</span></button>
+      <button class="power" id="power" disabled>Start</button>
+    </div>
+  </div>
+
+  <section class="pairing" id="pairing" hidden>
+    <h2>Pair your light</h2>
+    <ol>
+      <li>Open the Nanoleaf app on your phone or PC.</li>
+      <li>Open your light's device settings.</li>
+      <li>Press the button below, then tap Connect to API in the Nanoleaf app.</li>
+    </ol>
+    <button class="power" id="pair">Find my light</button>
+  </section>
+
+  <div class="controls">
+    <section id="presets">
+      <div class="heading"><h2>Presets</h2>
+        <button class="quiet" id="preset-new">Save as preset</button>
+        <form class="actions" id="naming" hidden>
+          <input id="preset-name" aria-label="Preset name" placeholder="Name your preset" autocomplete="off" required>
+          <button class="solid" id="preset-save">Save</button><button type="button" class="quiet" id="preset-cancel">Cancel</button>
+        </form>
+      </div>
+      <p class="empty" id="preset-empty">No presets yet. Set the effect, colors and tuning the way you like, then press Save as preset.</p>
+      <div class="grid swatches" id="preset-list"></div>
+      <div class="actions" id="preset-bar" hidden>
+        <span class="bar-text" id="preset-state"></span>
+        <button class="solid" id="preset-update">Update preset</button><button class="quiet" id="preset-back">Undo changes</button>
+        <button class="quiet" id="preset-rename">Rename</button>
+        <button class="quiet" id="preset-left" aria-label="Move left">←</button><button class="quiet" id="preset-right" aria-label="Move right">→</button>
+        <button class="quiet" id="preset-delete">Delete</button>
+      </div>
+      <p class="note" id="preset-note" role="status"></p>
+    </section>
+
+    <section id="effect">
+      <div class="heading"><h2>Effect</h2><span class="bpm" id="bpm" data-sound></span><div class="actions"><button class="quiet" id="freeze" title="Turns what the lamp shows right now into a painting" hidden>Freeze this moment</button><button class="quiet" id="surprise">Surprise me</button></div></div>
+      <canvas class="meter" id="meter" data-sound aria-hidden="true"></canvas>
+      <div class="grid effects" id="effects" role="radiogroup" aria-label="Effect"></div>
+      <div class="painter" id="painter" hidden>
+        <div class="spots" id="spots" role="group" aria-label="The lamp, bottom to top"></div>
+        <p class="ends"><span>Bottom</span><span>Top</span></p>
+        <div class="brushes" id="brushes" role="group" aria-label="Paint color"></div>
+        <div class="actions">
+          <select class="quiet" id="brush-size" aria-label="Brush size"><option value="1">Thin brush</option><option value="3" selected>Medium brush</option><option value="6">Wide brush</option></select>
+          <button class="quiet" id="paint-fill">Fill the lamp</button><button class="quiet" id="paint-soften">Soften</button>
+          <button class="quiet" id="paint-palette">Use my palette</button><button class="quiet" id="paint-undo" disabled>Undo</button>
+        </div>
+        <p class="empty" id="paint-help"></p>
+      </div>
+    </section>
+
+    <section id="colors">
+      <div class="heading"><h2>Colors</h2>
+        <div class="actions"><button class="quiet" id="mix-random">Random mix</button><button class="quiet" id="mix-picture">From a picture</button></div>
+      </div>
+      <input type="file" id="picture" accept="image/*" hidden>
+      <div role="radiogroup" aria-label="Colors" id="palettes">
+        <div class="grid special" id="special"></div>
+        <div class="mix" id="mix" hidden></div>
+        <p class="empty" id="mix-note" role="status"></p>
+        <p class="empty" id="own-note" hidden>Painted keeps its own colors. To start from a palette, pick one here, then press Use my palette above.</p>
+      </div>
+    </section>
+
+    <section id="tuning">
+      <div class="heading"><h2>Tuning</h2><button class="quiet" id="reset">Reset tuning</button></div>
+      <div class="dials" id="dials"></div>
+      <div class="extras">
+        <label class="check" data-sound><input type="checkbox" id="idle"><span>Soft glow when nothing is playing<small id="idle-note" hidden>Press Start to see it. A stopped lamp shows its own scene.</small></span></label>
+        <label class="check"><input type="checkbox" id="flip"> Flip top and bottom</label>
+      </div>
+    </section>
+  </div>
+
+  <footer>
+    <p class="controls">The light show keeps going if you close this tab.</p>
+    <button class="quiet" id="quit">Quit and restore my scene</button>
+  </footer>
+</main>
+
+<dialog id="delay-test" aria-labelledby="test-title">
+  <h2 id="test-title">Delay test</h2>
+  <p>Pause your music, then watch the lamp, not the screen. It flashes white on every kick you hear.</p>
+  <p class="now-delay" id="test-value" aria-live="polite"></p>
+  <input type="range" id="test-delay" aria-label="Light delay">
+  <p class="question">Which one comes first?</p>
+  <div class="answers">
+    <button class="quiet" id="flash-first">The flash<small>Adds 10 ms</small></button>
+    <button class="quiet" id="kick-first">The kick<small>Takes off 10 ms</small></button>
+  </div>
+  <p class="test-note" id="test-note" role="status"></p>
+  <div class="actions"><button class="solid" id="test-keep"></button><button class="quiet" id="test-cancel">Cancel</button></div>
+</dialog>
+
+<script>
+const options = /*OPTIONS*/null;
+const view = options.page;  // "sound", or "effects" for the ones that run by themselves
+const $ = id => document.getElementById(id);
+const make = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+};
+const percent = v => `${Math.round(v * 100)}%`;
+const DIALS = view === "effects" ? [
+  ["speed", "Speed", 0.1, percent, "How fast the effect moves."],
+  ["brightness", "Brightness", 0.05, percent, "The brightest the lamp gets."],
+  ["spread", "Color spread", 0.05, percent, "How many of the colors show at the same time."],
+  ["drift", "Color movement", 0.05, percent, "How fast the colors change over time."],
+] : [
+  ["delay", "Light delay", 10, v => `${Math.round(v)} ms`, "Raise it if the light comes before the beat, lower it if it comes after."],
+  ["sensitivity", "Reaction strength", 0.1, percent, "How easily the music sets the light off."],
+  ["brightness", "Brightness", 0.05, percent, "The brightest the lamp gets."],
+  ["smooth", "Smoothness", 0.05, percent, "Raise it for softer light with fewer flashes."],
+  ["spread", "Color spread", 0.05, percent, "How many of the colors show at the same time."],
+  ["drift", "Color movement", 0.05, percent, "How fast the colors travel along the lamp."],
+];
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const narrow = matchMedia("(max-width: 860px)");
+const REDRAW = ["palette", "custom", "spread", "drift", "smooth", "speed"];
+// Each page has its own settings. Only the direction of the lamp is shared.
+const mine = ({ effects, source, ...sound }) => view === "effects" ? { ...effects, flip: sound.flip } : sound;
+const own = path => view === "effects" ? `${path}/effects` : path;
+if (view === "effects") document.title = "Lamp effects";
+let seen = false, turning = false;
+let settings = null, page = null, state = null, song = {}, loadingPresets = false, lastPaint = 0, quitting = false, dark = false;
+
+const post = (path, body = {}) =>
+  fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+// Dragging a slider fires many events, so send at most one update every 60 ms.
+let pending = {}, timer = null, touched = 0;
+function save(changes) {
+  touched = performance.now();
+  Object.assign(settings, changes);
+  Object.assign(pending, changes);
+  timer ??= setTimeout(async () => {
+    const sent = pending;
+    pending = {};
+    timer = null;
+    const { flip, ...effects } = sent;
+    const body = view === "sound" ? sent : flip === undefined ? { effects } : { effects, flip };
+    try { await post("/settings", body); } catch {}
+    touched = performance.now();
+    if (REDRAW.some(k => k in sent)) drawPreviews();
+  }, 60);
+  markPreset();
+  markMode();
+}
+
+/* ---- effects ---- */
+function tile(group, key, name, art, hint) {
+  const input = make("input", { type: "radio", className: "pick", name: group, value: key });
+  input.addEventListener("change", () => { save({ [group]: key }); if (group === "palette") showMix(); });
+  return make("label", { className: "tile" }, input, art, make("b", { textContent: name }),
+    ...(hint ? [make("small", { textContent: hint })] : []));
+}
+if (view === "sound") $("effects").append(tile("mode", "auto", "Auto", make("span", { className: "art" }), "Changes effect to suit the music"));
+// The effects without sound come in two kinds, each under its own small heading.
+const kinds = view === "effects" ? ["Moving", "Still"].map(name => {
+  const grid = make("div", { className: "grid effects" });
+  $("effects").classList.remove("grid", "effects");
+  $("effects").append(make("p", { className: "group kind", textContent: name }), grid);
+  return grid;
+}) : [$("effects"), $("effects")];
+for (const [key, e] of Object.entries(options.effects)) {
+  const canvas = make("canvas", { width: options.preview.width, height: options.preview.height });
+  canvas.dataset.effect = key;
+  kinds[+e.still].append(tile("mode", key, e.name, canvas, e.hint));
+}
+
+function drawPicture(canvas, picture) {
+  const raw = atob(picture), image = new ImageData(canvas.width, canvas.height);
+  for (let i = 0, j = 0; i < raw.length; i += 3, j += 4) {
+    image.data[j] = raw.charCodeAt(i);
+    image.data[j + 1] = raw.charCodeAt(i + 1);
+    image.data[j + 2] = raw.charCodeAt(i + 2);
+    image.data[j + 3] = 255;
+  }
+  canvas.getContext("2d").putImageData(image, 0, 0);
+}
+// Each tile shows a few seconds of the effect: time runs left to right, the lamp bottom to top.
+let drawing = false, again = false;
+async function drawPreviews() {
+  if (drawing) { again = true; return; }
+  drawing = true;
+  try {
+    const pictures = await (await fetch(own("/previews"))).json();
+    for (const canvas of document.querySelectorAll("canvas[data-effect]"))
+      drawPicture(canvas, pictures[canvas.dataset.effect]);
+  } catch {}
+  drawing = false;
+  if (again) { again = false; drawPreviews(); }
+}
+
+/* ---- presets ---- */
+// The preset in use stays in use while things are adjusted, so it can be updated or gone back to.
+let presets = [], presetsVersion = 0, renaming = false, noteTimer = null;
+const sameName = (a, b) => a.trim().replace(/\s+/g, " ").toLowerCase() === b.toLowerCase();
+const inUse = () => presets.findIndex(preset => preset.name === settings.preset);
+const unchanged = preset => options.presets.keys.every(k => k === "custom"
+  ? preset.palette !== "custom" || preset.custom.join() === settings.custom.join()
+  : k === "painted" ? preset.mode !== "painted" || preset.painted.join() === settings.painted.join()
+  : typeof preset[k] === "number" ? Math.abs(preset[k] - settings[k]) < 0.001 : preset[k] === settings[k]);
+const current = name => ({ name, ...Object.fromEntries(options.presets.keys.map(k => [k, settings[k]])) });
+
+function note(text, undo) {
+  clearTimeout(noteTimer);
+  $("preset-note").replaceChildren(text);
+  if (undo) {
+    const button = make("button", { textContent: "Undo" });
+    button.addEventListener("click", undo);
+    $("preset-note").append(" ", button);
+  }
+  if (text) noteTimer = setTimeout(() => note(""), 12000);
+}
+function takePresets(answer) {
+  presets = answer.presets;
+  presetsVersion = answer.version;
+  showPresets();
+}
+async function fetchPresets() { takePresets(await (await fetch(own("/presets"))).json()); }
+async function storePresets(list) {
+  loadingPresets = true;  // this reply brings the new list, so the live view needn't fetch it too
+  try {
+    const reply = await post(own("/presets"), { version: presetsVersion, presets: list.map(({ preview, ...preset }) => preset) });
+    if (reply.status === 409) { await fetchPresets(); note("Your presets changed in another tab. Try that again."); return false; }
+    if (!reply.ok) throw 0;
+    takePresets(await reply.json());
+    return true;
+  } catch { note("That didn't save. Check that the lamp script is running."); return false; } finally { loadingPresets = false; }
+}
+
+function usePreset(preset) {
+  // A mix or painting that this preset doesn't use stays as it is, so nobody loses theirs.
+  const keys = options.presets.keys.filter(k => k === "custom" ? preset.palette === "custom" : k !== "painted" || preset.mode === "painted");
+  save({ ...Object.fromEntries(keys.map(k => [k, Array.isArray(preset[k]) ? [...preset[k]] : preset[k]])), preset: preset.name });
+  fill();
+}
+function showPresets() {
+  $("preset-list").replaceChildren(...presets.map((preset, i) => {
+    const canvas = make("canvas", { width: options.preview.width, height: options.preview.height });
+    drawPicture(canvas, preset.preview);
+    const card = make("button", { className: "tile preset", title: preset.name }, canvas, make("b", { textContent: preset.name }));
+    if (i < 9) card.append(make("kbd", { textContent: i + 1, title: `Press ${i + 1} to use this preset` }));
+    card.addEventListener("click", () => usePreset(preset));
+    return card;
+  }));
+  $("preset-empty").hidden = presets.length > 0;
+  markPreset();
+}
+function markPreset() {
+  const at = inUse(), preset = presets[at];
+  presets.forEach((_, i) => $("preset-list").children[i]?.setAttribute("aria-pressed", i === at));
+  $("preset-bar").hidden = !preset;
+  if (!preset) return;
+  const same = unchanged(preset), text = same ? `${preset.name} is on.` : `${preset.name}, changed.`;
+  if ($("preset-state").textContent !== text) $("preset-state").textContent = text;
+  $("preset-update").hidden = $("preset-back").hidden = same;
+  $("preset-left").hidden = $("preset-right").hidden = presets.length < 2;
+  $("preset-left").disabled = at === 0;
+  $("preset-right").disabled = at === presets.length - 1;
+}
+
+const named = () => presets.findIndex(preset => sameName($("preset-name").value, preset.name));
+function labelSave() {
+  $("preset-save").textContent = renaming ? "Rename" : named() < 0 ? "Save" : "Replace";
+}
+function openName(rename) {
+  renaming = rename;
+  $("naming").hidden = false;
+  $("preset-new").hidden = true;
+  $("preset-name").value = rename ? settings.preset : "";
+  $("preset-name").focus();
+  $("preset-name").select();
+  labelSave();
+}
+function closeName() {
+  $("naming").hidden = true;
+  $("preset-new").hidden = false;
+}
+$("preset-name").maxLength = options.presets.nameLength;
+$("preset-name").addEventListener("input", labelSave);
+$("preset-new").addEventListener("click", () => openName(false));
+$("preset-rename").addEventListener("click", () => openName(true));
+$("preset-cancel").addEventListener("click", closeName);
+$("naming").addEventListener("keydown", e => e.key === "Escape" && closeName());
+$("naming").addEventListener("submit", async e => {
+  e.preventDefault();
+  const name = $("preset-name").value.trim().replace(/\s+/g, " "), at = named(), now = inUse();
+  if (!name) return;
+  if (renaming) {
+    if (at >= 0 && at !== now) return note(`You already have a preset called ${presets[at].name}.`);
+    if (now < 0 || !await storePresets(presets.map((preset, i) => i === now ? { ...preset, name } : preset))) return;
+    save({ preset: name });
+    note("");
+    return closeName();
+  }
+  if (at >= 0) { closeName(); return overwrite(at); }
+  if (presets.length >= options.presets.most) return note(`You can keep ${options.presets.most} presets. Delete one first.`);
+  if (!await storePresets([...presets, current(name)])) return;
+  save({ preset: name });
+  closeName();
+  note(`Saved ${name}.`);
+});
+async function overwrite(at) {
+  const old = presets[at];
+  if (!await storePresets(presets.map((preset, i) => i === at ? current(old.name) : preset))) return;
+  save({ preset: old.name });
+  note(`Updated ${old.name}.`, async () => {
+    if (await storePresets(presets.map(preset => preset.name === old.name ? old : preset))) note(`${old.name} is back to how it was saved.`);
+  });
+}
+$("preset-update").addEventListener("click", () => overwrite(inUse()));
+$("preset-back").addEventListener("click", () => usePreset(presets[inUse()]));
+$("preset-delete").addEventListener("click", async () => {
+  const at = inUse(), old = presets[at];
+  if (!await storePresets(presets.filter((_, i) => i !== at))) return;
+  save({ preset: "" });
+  note(`Deleted ${old.name}.`, async () => {
+    const list = [...presets];
+    list.splice(at, 0, old);
+    if (!await storePresets(list)) return;
+    save({ preset: old.name });
+    note(`${old.name} is back.`);
+  });
+});
+for (const [id, by] of [["preset-left", -1], ["preset-right", 1]]) $(id).addEventListener("click", () => {
+  const list = [...presets], at = inUse();
+  list.splice(at + by, 0, ...list.splice(at, 1));
+  note("");
+  storePresets(list);
+});
+document.addEventListener("keydown", e => {
+  if (e.ctrlKey || e.altKey || e.metaKey || !settings || test) return;
+  if (e.target.closest?.("input:not([type=radio], [type=range], [type=checkbox]), select")) return;  // typing
+  const preset = /^[1-9]$/.test(e.key) && presets[e.key - 1];
+  if (preset && !document.body.classList.contains("unpaired")) usePreset(preset);
+});
+
+/* ---- colors ---- */
+const strip = colours => {
+  const node = make("span", { className: "strip" });
+  paintStrip(node, colours);
+  return node;
+};
+function paintStrip(node, colours) {
+  node.style.background = colours.length > 1 ? `linear-gradient(90deg in oklab, ${colours.join(", ")})` : colours[0];
+}
+const coverStrip = strip(["#39415a"]), mixStrip = strip(options.defaults.custom);
+const coverTile = tile("palette", "cover", "Album cover", coverStrip, "Takes the colors of the current song");
+if (view === "sound") $("special").append(coverTile);  // the cover belongs to what is playing
+$("special").append(tile("palette", "custom", "Your mix", mixStrip, "Pick up to " + options.maxCustom + " colors"));
+const groups = {};
+for (const [key, p] of Object.entries(options.palettes)) {
+  if (!groups[p.group]) {
+    groups[p.group] = make("div", { className: "grid swatches" });
+    $("palettes").append(make("p", { className: "group", textContent: p.group }), groups[p.group]);
+  }
+  groups[p.group].append(tile("palette", key, p.name, strip(p.swatch)));
+}
+
+const hex = rgb => "#" + rgb.map(v => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0")).join("");
+const rgbOf = colour => [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16));
+const fromHue = (hue, saturation = 1) => hex([5, 3, 1].map(n => {
+  const k = (n + ((hue % 360) + 360) % 360 / 60) % 6;
+  return 255 * (1 - saturation * Math.max(0, Math.min(k, 4 - k, 1)));
+}));
+
+// Puts new colors into the mix. The old mix is one click away.
+let mixNoteTimer = null;
+function mixNote(text, undo) {
+  clearTimeout(mixNoteTimer);
+  $("mix-note").replaceChildren(text);
+  if (undo) {
+    const button = make("button", { textContent: "Undo" });
+    button.addEventListener("click", undo);
+    $("mix-note").append(" ", button);
+  }
+  if (text) mixNoteTimer = setTimeout(() => mixNote(""), 15000);
+}
+function newMix(custom, text) {
+  const before = { palette: settings.palette, custom: [...settings.custom] };
+  save({ palette: "custom", custom });
+  fill();
+  mixNote(text, () => { save(before); fill(); mixNote(""); });
+}
+// Hues that are known to go together: neighbors, opposites, thirds, quarters.
+const SCHEMES = [[0, 28, 56], [0, 180, 205], [0, 120, 240], [0, 25, 180], [0, 90, 180, 270], [0, 40, 80, 120], [0, 150, 210], [0, 15, 30, 190]];
+$("mix-random").addEventListener("click", () => {
+  const start = Math.random() * 360, scheme = SCHEMES[Math.floor(Math.random() * SCHEMES.length)];
+  const pale = Math.random() < 0.35 ? Math.floor(Math.random() * scheme.length) : -1;  // one soft color now and then
+  newMix(scheme.map((hue, i) => fromHue(start + hue + Math.random() * 12 - 6, i === pale ? 0.35 : 0.85 + 0.15 * Math.random())),
+    "Made a new mix.");
+});
+$("mix-picture").addEventListener("click", () => $("picture").click());
+$("picture").addEventListener("change", async () => {
+  const file = $("picture").files[0];
+  $("picture").value = "";  // so the same picture can be chosen again
+  if (!file) return;
+  const size = 48, canvas = make("canvas", { width: size, height: size });
+  let picture;
+  try { picture = await createImageBitmap(file); } catch { return mixNote("That picture didn't open. Try a JPG or PNG."); }
+  try {
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(picture, 0, 0, size, size);
+    const { data } = ctx.getImageData(0, 0, size, size);
+    let raw = "";
+    for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 127) raw += String.fromCharCode(data[i], data[i + 1], data[i + 2]);
+    const reply = await post("/picture", { pixels: btoa(raw) });
+    if (!reply.ok) throw 0;
+    newMix((await reply.json()).colours, `Took these from ${file.name}.`);
+  } catch { mixNote("Couldn't read colors from that picture. Try another one."); }
+});
+
+function showMix() {
+  const mix = $("mix");
+  mix.hidden = settings.palette !== "custom";
+  paintStrip(mixStrip, settings.custom);
+  const change = custom => { save({ custom }); showMix(); };
+  mix.replaceChildren(...settings.custom.map((colour, i) => {
+    const input = make("input", { type: "color", value: colour });
+    input.setAttribute("aria-label", `Color ${i + 1}`);
+    input.addEventListener("input", () => {
+      settings.custom[i] = input.value;
+      save({ custom: [...settings.custom] });
+      paintStrip(mixStrip, settings.custom);
+    });
+    const stop = make("span", { className: "stop" }, input);
+    if (settings.custom.length > 1) {
+      const remove = make("button", { textContent: "×" });
+      remove.setAttribute("aria-label", `Remove color ${i + 1}`);
+      remove.addEventListener("click", () => change(settings.custom.filter((_, j) => j !== i)));
+      stop.append(remove);
+    }
+    return stop;
+  }));
+  if (settings.custom.length < options.maxCustom) {
+    const add = make("button", { className: "quiet", textContent: "Add color" });
+    add.addEventListener("click", () => change([...settings.custom, fromHue(Math.random() * 360)]));
+    mix.append(add);
+  }
+  const copy = make("select", { className: "quiet" }, make("option", { textContent: "Start from a palette", value: "" }),
+    ...Object.entries(options.palettes).map(([value, p]) => make("option", { value, textContent: p.name })));
+  copy.setAttribute("aria-label", "Start from a palette");
+  copy.addEventListener("change", () => copy.value && change([...options.palettes[copy.value].colours].slice(0, options.maxCustom)));
+  mix.append(copy);
+}
+
+/* ---- painting ---- */
+const BRUSHES = [["Red", "#ff0a00"], ["Orange", "#ff5a00"], ["Yellow", "#ffd800"], ["Green", "#00ff2a"], ["Cyan", "#00d9ff"], ["Blue", "#0030ff"],
+  ["Violet", "#8000ff"], ["Pink", "#ff1f8f"], ["Warm white", "#ffb46b"], ["White", "#fff4ea"], ["Off", "#000000"]];
+let brush = "#ff1f8f", lastSpot = null, paintings = [], shown = [];
+const anyColour = make("input", { type: "color", value: brush });
+
+function showPainted() {
+  if (view === "sound") return;
+  const at = [...$("spots").children].findIndex(spot => spot.tabIndex === 0);
+  settings.painted.forEach((colour, i) => {
+    const spot = $("spots").children[i] ?? $("spots").appendChild(make("button", { tabIndex: i === Math.max(at, 0) ? 0 : -1 }));
+    spot.style.background = colour;
+    spot.setAttribute("aria-label", `Light ${i + 1}, ${colour === "#000000" ? "off" : colour}`);
+  });
+  // The small picture is drawn here, so painting never waits for the server.
+  const canvas = document.querySelector("canvas[data-effect=painted]"), ctx = canvas.getContext("2d"), tall = canvas.height / settings.painted.length;
+  settings.painted.forEach((colour, i) => { ctx.fillStyle = colour; ctx.fillRect(0, canvas.height - (i + 1) * tall, canvas.width, tall + 0.5); });
+  $("paint-undo").disabled = !paintings.length;
+}
+function setPainted(painted) { save({ painted }); showPainted(); }
+function keepPainting() { paintings = [...paintings.slice(-49), [...settings.painted]]; }
+function stroke(spot) {  // paints everything since the last spot, so a fast drag leaves no gaps
+  const size = +$("brush-size").value, painted = [...settings.painted], from = lastSpot ?? spot;
+  for (let at = Math.min(from, spot); at <= Math.max(from, spot); at++)
+    for (let i = at - Math.floor((size - 1) / 2); i <= at + Math.floor(size / 2); i++) if (i in painted) painted[i] = brush;
+  lastSpot = spot;
+  setPainted(painted);
+}
+function paintable(node, place) {
+  const spot = e => {
+    const box = node.getBoundingClientRect(), count = settings.painted.length;
+    return Math.min(count - 1, Math.max(0, Math.floor(place(e, box) * count)));
+  };
+  node.addEventListener("pointerdown", e => {
+    if (e.button || !settings) return;
+    node.setPointerCapture(e.pointerId);
+    keepPainting();
+    lastSpot = null;
+    stroke(spot(e));
+  });
+  node.addEventListener("pointermove", e => { if (lastSpot !== null && settings && spot(e) !== lastSpot) stroke(spot(e)); });
+  for (const end of ["pointerup", "pointercancel"]) node.addEventListener(end, () => { lastSpot = null; });
+}
+function useBrush(colour) {
+  brush = anyColour.value = colour;
+  for (const dot of document.querySelectorAll(".dot")) dot.setAttribute("aria-pressed", dot.dataset.colour === colour);
+}
+function along(colours, count) {  // blends a few colors into one for each spot
+  return Array.from({ length: count }, (_, i) => {
+    const at = i / (count - 1) * (colours.length - 1), low = Math.floor(at), high = Math.min(low + 1, colours.length - 1);
+    const a = rgbOf(colours[low]), b = rgbOf(colours[high]);
+    return hex(a.map((v, k) => Math.sqrt(v * v + (b[k] * b[k] - v * v) * (at - low))));
+  });
+}
+if (view === "effects") {
+  $("paint-help").textContent = "Pick a color, then drag over the strip. While the show runs, you can also drag right over the lamp picture.";
+  for (const [name, colour] of BRUSHES) {
+    const dot = make("button", { className: colour === "#000000" ? "dot off" : "dot", title: name });
+    dot.setAttribute("aria-label", name);
+    dot.dataset.colour = colour;
+    if (colour !== "#000000") dot.style.background = colour;
+    dot.addEventListener("click", () => useBrush(colour));
+    $("brushes").append(dot);
+  }
+  anyColour.setAttribute("aria-label", "Any color");
+  anyColour.title = "Any color";
+  anyColour.addEventListener("input", () => useBrush(anyColour.value));
+  $("brushes").prepend(make("span", { className: "stop" }, anyColour));
+  useBrush(brush);
+
+  paintable($("spots"), (e, box) => (e.clientX - box.left) / box.width);
+  paintable($("lamp-canvas"), (e, box) => {
+    const up = narrow.matches ? (e.clientX - box.left) / box.width : (box.bottom - e.clientY) / box.height;
+    return settings.flip ? 1 - up : up;
+  });
+  $("spots").addEventListener("click", e => {  // Enter or Space on a light. A mouse has already painted it
+    if (e.detail || !e.target.matches("button")) return;
+    keepPainting();
+    lastSpot = null;
+    stroke([...$("spots").children].indexOf(e.target));
+    lastSpot = null;
+  });
+  $("spots").addEventListener("keydown", e => {
+    const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key], next = by && (by < 0 ? e.target.previousSibling : e.target.nextSibling);
+    if (!by) return;
+    e.preventDefault();
+    if (!next) return;
+    e.target.tabIndex = -1;
+    next.tabIndex = 0;
+    next.focus();
+  });
+  const change = painted => { keepPainting(); setPainted(painted); };
+  $("paint-fill").addEventListener("click", () => change(settings.painted.map(() => brush)));
+  $("paint-soften").addEventListener("click", () => change(settings.painted.map((_, i, all) => {
+    const [a, b, c] = [all[Math.max(0, i - 1)], all[i], all[Math.min(all.length - 1, i + 1)]].map(rgbOf);
+    return hex(b.map((v, k) => Math.sqrt((a[k] ** 2 + 2 * v * v + c[k] ** 2) / 4)));
+  })));
+  $("paint-palette").addEventListener("click", () =>
+    change(along(settings.palette === "custom" ? settings.custom : options.palettes[settings.palette].swatch, settings.painted.length)));
+  // Any moving effect can stand still: its picture of this moment becomes the painting.
+  $("freeze").addEventListener("click", () => {
+    const lamp = settings.flip ? [...shown].reverse() : shown, count = settings.painted.length;
+    keepPainting();
+    save({ mode: "painted", painted: settings.painted.map((_, i) =>  // Painted gets dimmed again, so undo that here
+      hex(rgbOf(lamp[Math.floor((i + 0.5) / count * lamp.length)]).map(v => v / settings.brightness))) });
+    fill();
+    $("painter").scrollIntoView({ block: "center" });
+  });
+  $("paint-undo").addEventListener("click", () => { if (paintings.length) setPainted(paintings.pop()); });
+}
+
+/* ---- tuning ---- */
+for (const [id, name, step, format, help] of DIALS) {
+  const [min, max] = options.limits[id];
+  const input = make("input", { type: "range", id, min, max, step });
+  const output = make("output", { id: `${id}-out` });
+  output.htmlFor = id;
+  input.setAttribute("aria-describedby", `${id}-help`);
+  input.addEventListener("input", () => { output.textContent = format(+input.value); save({ [id]: +input.value }); });
+  $("dials").append(make("div", { className: "row" }, make("label", { htmlFor: id, textContent: name }), output, input,
+    make("p", { id: `${id}-help`, textContent: help })));
+}
+function markMode() {  // some dials make no difference to an effect that stands still
+  if (view === "sound") return;
+  const { still, own } = options.effects[settings.mode];
+  $("speed").disabled = $("drift").disabled = still;
+  $("spread").disabled = own;
+  $("painter").hidden = $("own-note").hidden = !own;
+  $("lamp-canvas").hidden = !own || state !== "running";
+}
+const testButton = make("button", { className: "quiet", id: "test-open", textContent: "Test delay", disabled: true });
+$("delay")?.parentNode.append(testButton);
+
+/* ---- delay test ---- */
+// The kick goes out through Windows like any music, so the light takes its usual route.
+function kickSound(rate) {
+  const sound = new Float32Array(rate);  // one second, played in a loop
+  for (let i = 0; i < rate; i++) {
+    const t = i / rate;
+    const drum = Math.sin(2 * Math.PI * (50 * t + 3 * (1 - Math.exp(-t / 0.03)))) * Math.exp(-t / 0.08);
+    const click = (Math.random() * 2 - 1) * Math.exp(-t / 0.002);  // a sharp start is easier to time by ear
+    sound[i] = 0.75 * drum + 0.2 * click;
+  }
+  return sound;
+}
+let test = null;
+const askTest = on => post("/test", { on }).catch(() => {});
+function setDelay(value) {
+  const [min, max] = options.limits.delay;
+  const next = Math.min(max, Math.max(min, value));
+  if (next !== settings.delay) save({ delay: next });
+  fill();
+  showTest(value < min ? "The light can't come any earlier than this." : value > max ? "This is the longest delay." : "");
+}
+function showTest(text) {
+  $("test-value").textContent = `${Math.round(settings.delay)} ms`;
+  $("test-delay").value = settings.delay;
+  $("test-keep").textContent = `They match, keep ${Math.round(settings.delay)} ms`;
+  if (text !== undefined) { $("test-note").textContent = text; test.limit = text !== ""; }
+}
+function startTest() {
+  const audio = new AudioContext(), source = audio.createBufferSource(), sound = kickSound(audio.sampleRate);
+  const buffer = audio.createBuffer(1, sound.length, audio.sampleRate);
+  buffer.copyToChannel(sound, 0);  // before it's handed over: Firefox plays what was in it at that moment
+  source.buffer = buffer;
+  source.loop = true;
+  const volume = audio.createGain(), begin = audio.currentTime + 0.6;  // starts soft, in case headphones are turned up
+  volume.gain.setValueAtTime(0.06, begin);
+  volume.gain.linearRampToValueAtTime(0.35, begin + 5);
+  source.connect(volume).connect(audio.destination);
+  source.start(begin);
+  audio.resume();
+  test = { audio, before: settings.delay, began: performance.now(), beat: setInterval(() => askTest(true), 1000), limit: false };
+  askTest(true);
+  showTest("");
+  $("delay-test").showModal();
+}
+function endTest(keep) {
+  if (!test) return;
+  const { audio, before, beat } = test;
+  test = null;
+  clearInterval(beat);
+  audio.close();
+  askTest(false);
+  if (!keep && settings) { save({ delay: before }); fill(); }
+  $("delay-test").close();
+}
+function watchTest(s) {
+  if (view === "effects") return;
+  $("test-open").disabled = s.state !== "running";
+  if (!test) return;
+  if (s.state !== "running") return endTest(true);
+  if (test.limit || performance.now() - test.began < 4000) return;
+  const text = s.quiet ? `The lamp can't hear the kick. It listens to ${s.output}, so this browser has to play there too.` : "";
+  if ($("test-note").textContent !== text) $("test-note").textContent = text;
+}
+Object.assign($("test-delay"), { min: options.limits.delay[0], max: options.limits.delay[1], step: 10 });
+$("test-delay").addEventListener("input", e => setDelay(+e.target.value));
+$("flash-first").addEventListener("click", () => setDelay(settings.delay + 10));
+$("kick-first").addEventListener("click", () => setDelay(settings.delay - 10));
+testButton.addEventListener("click", startTest);
+$("test-keep").addEventListener("click", () => endTest(true));
+$("test-cancel").addEventListener("click", () => endTest(false));
+$("delay-test").addEventListener("cancel", e => { e.preventDefault(); endTest(false); });
+
+$("flip").addEventListener("change", e => save({ flip: e.target.checked }));
+$("idle").addEventListener("change", e => save({ idle: e.target.checked ? "glow" : "dark" }));
+$("reset").addEventListener("click", () => {
+  // The delay was found by ear, so it stays.
+  save(Object.fromEntries(DIALS.map(([id]) => id).filter(id => id !== "delay").map(id => [id, options.defaults[id]])));
+  fill();
+});
+$("surprise").addEventListener("click", () => {
+  const other = (list, now) => { const rest = list.filter(k => k !== now); return rest[Math.floor(Math.random() * rest.length)]; };
+  save({ mode: other(Object.keys(options.effects).filter(k => !options.effects[k].own), settings.mode), palette: other(Object.keys(options.palettes), settings.palette) });
+  fill();
+});
+
+function fill() {
+  for (const [id, , , format] of DIALS) {
+    $(id).value = settings[id];
+    $(`${id}-out`).textContent = format(settings[id]);
+  }
+  for (const group of ["mode", "palette"])
+    document.querySelector(`input[name=${group}][value=${settings[group]}]`).checked = true;
+  $("flip").checked = settings.flip;
+  $("idle").checked = settings.idle === "glow";
+  showMix();
+  showPainted();
+  markMode();
+}
+
+/* ---- the two pages ---- */
+// The lamp does what the open page is for, so changing page changes the lamp too.
+for (const link of document.querySelectorAll(".pages a")) {
+  const target = link.pathname.slice(1);
+  if (target === view) link.setAttribute("aria-current", "page");
+  link.addEventListener("click", async e => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;  // a new tab does the same when it opens
+    e.preventDefault();
+    if (target === view || turning) return;
+    turning = true;
+    try {
+      if (timer) await new Promise(done => setTimeout(done, 90));  // let the last change go out first
+      await post("/settings", { source: target });
+      location.href = link.href;
+    } catch { turning = false; }
+  });
+}
+addEventListener("pageshow", e => e.persisted && location.reload());
+
+/* ---- live view ---- */
+$("power").addEventListener("click", async () => {
+  $("power").disabled = true;
+  try { await post(state === "running" || state === "off" ? "/stop" : "/start"); } catch {}
+  $("power").disabled = false;
+});
+$("lamp").addEventListener("click", async () => {
+  $("lamp").disabled = true;
+  try { await post("/power", { on: dark }); } catch {}
+  $("lamp").disabled = false;
+});
+$("pair").addEventListener("click", () => post(state === "pairing" ? "/stop" : "/pair").catch(() => {}));
+$("quit").addEventListener("click", async () => {
+  quitting = true;
+  $("quit").disabled = true;
+  try { await post("/quit"); } catch {}
+  events.close();
+  gone(`Closed, and your lamp ${dark ? "stays off" : "is back on its scene"}. Open Start lamp.bat to use it again.`);
+});
+
+function say(text, warn = false) {
+  if ($("status").textContent !== text) $("status").textContent = text;
+  $("status").classList.toggle("warn", warn);
+}
+function gone(text) {
+  document.body.classList.add("gone");
+  document.documentElement.style.removeProperty("--lamp");
+  document.body.classList.remove("lit");
+  say(text);
+}
+
+function paint(leds, meter) {
+  const now = performance.now();
+  if (calm.matches && now - lastPaint < 400) return;
+  lastPaint = now;
+  const lit = leds.some(c => c !== "#000000");
+  document.body.classList.toggle("lit", lit);
+  const stops = leds.length > 1 ? leds : [leds[0], leds[0]];
+  document.documentElement.style.setProperty("--lamp", lit
+    ? `linear-gradient(${narrow.matches ? "to right" : "to top"}, ${stops.join(", ")})`
+    : "linear-gradient(#2b3247, #2b3247)");
+
+  if (view === "effects") return;
+  const canvas = $("meter"), ratio = devicePixelRatio || 1;
+  const width = Math.round(canvas.clientWidth * ratio), height = Math.round(canvas.clientHeight * ratio);
+  if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+  const ctx = canvas.getContext("2d"), slot = width / meter.length;
+  ctx.clearRect(0, 0, width, height);
+  ctx.fillStyle = "#4a5573";
+  meter.forEach((v, i) => {
+    const tall = Math.max(2 * ratio, v / 100 * height);
+    ctx.fillRect(i * slot, height - tall, slot - 3 * ratio, tall);
+  });
+}
+
+function showSong(next) {
+  if (view === "effects") return;
+  if (next.version === song.version && next.title === song.title) return;
+  const recolour = next.version !== song.version && settings.palette === "cover";
+  song = next;
+  $("playing").hidden = !song.title;
+  $("playing").classList.toggle("bare", !song.cover);
+  $("title").textContent = $("title").title = song.title;
+  $("artist").textContent = song.artist;
+  $("cover").hidden = !song.cover;
+  if (song.cover) $("cover").src = `/cover?${song.version}`;
+  paintStrip(coverStrip, song.colours || ["#39415a"]);
+  coverTile.querySelector("small").textContent = song.colours ? "Takes the colors of the current song"
+    : "No cover right now, Sunset fills in";
+  if (recolour) drawPreviews();
+}
+
+const events = new EventSource("/events");
+events.onmessage = e => {
+  if (quitting) return;
+  const s = JSON.parse(e.data);
+  if (page && page !== s.page) return location.reload();  // the panel was updated
+  page = s.page;
+  const source = s.settings.source;
+  if (source === view) turning = false;
+  else if (turning) return;
+  else if (!seen && location.pathname === `/${view}`) {  // opened by its own address, so turn the lamp to it
+    turning = true;
+    post("/settings", { source: view }).catch(() => { turning = false; });
+    return;
+  } else {
+    turning = true;
+    return location.replace(`/${source}`);  // another tab changed page
+  }
+  seen = true;
+  const latest = mine(s.settings);
+  if (!settings) {
+    settings = latest;
+    fill();
+    drawPreviews();
+    $("power").disabled = false;
+    document.body.classList.remove("gone");
+  }
+  // Follow changes made in another tab, but never while something is being changed here.
+  if (!timer && performance.now() - touched > 600 && JSON.stringify(latest) !== JSON.stringify(settings)) {
+    const recolour = REDRAW.some(k => String(latest[k]) !== String(settings[k]));
+    settings = latest;
+    fill();
+    markPreset();
+    if (recolour) drawPreviews();
+  }
+  if (s.presets > presetsVersion && !loadingPresets) {
+    loadingPresets = true;
+    fetchPresets().catch(() => {}).finally(() => { loadingPresets = false; });
+  }
+  state = s.state;
+  const on = state === "running", needsPairing = state === "unpaired" || state === "pairing";
+  const going = on || state === "off";  // the show waits while the lamp is off
+  $("power").textContent = going ? "Stop" : state === "starting" ? "Starting..." : "Start";
+  $("power").classList.toggle("on", going);
+  dark = s.on === false;
+  $("power").hidden = needsPairing;
+  $("lamp").hidden = needsPairing || state === "starting";
+  $("lamp").classList.toggle("on", state !== "off");
+  if ($("lamp-text").textContent !== (dark ? "Turn on" : "Turn off")) $("lamp-text").textContent = dark ? "Turn on" : "Turn off";
+  $("pairing").hidden = !needsPairing;
+  document.body.classList.toggle("unpaired", needsPairing);
+  $("quit").textContent = needsPairing || dark ? "Quit" : "Quit and restore my scene";
+  $("pair").textContent = state === "pairing" ? "Stop looking" : "Find my light";
+  if (on && view === "effects") say(`${s.lamp} is showing ${options.effects[s.effect]?.name ?? "an effect"}.`);
+  else if (on) say(s.quiet ? `Nothing is playing on ${s.output}${settings.idle === "glow" ? ", so the lamp glows softly." : ". Put on some music."}` : `${s.lamp} is following ${s.output}.`);
+  else if (state === "starting") say("Connecting to the lamp...");
+  else if (state === "pairing") say("Looking for your light. Tap Connect to API now.");
+  else if (state === "off") say("The lamp is off. Turn it on here or with its own button.");
+  else if (state === "switching") say("Switching the lamp...");
+  else if (s.message) say(s.message, true);
+  else say(needsPairing ? "This PC isn't paired with a light yet." : dark ? "Stopped. The lamp is off." : "Stopped. The lamp is back on its scene.");
+  $("idle-note").hidden = going || settings.idle !== "glow";
+  $("bpm").textContent = on && !s.quiet && s.bpm ? `${s.bpm} BPM` : "";
+  for (const input of document.querySelectorAll("input[name=mode]"))
+    input.parentNode.classList.toggle("now", settings.mode === "auto" && on && input.value === s.effect);
+  if (view === "effects") {
+    shown = s.leds;
+    $("lamp-canvas").hidden = !on || !options.effects[settings.mode].own;
+    $("freeze").hidden = !on || options.effects[settings.mode].own;
+  }
+  watchTest(s);
+  showSong(s.song);
+  paint(s.leds, s.meter);
+};
+events.onerror = () => {
+  if (quitting) return;
+  endTest(true);
+  settings = null;
+  presetsVersion = 0;
+  gone("The lamp script isn't running. Open Start lamp.bat and this page will reconnect.");
+};
+</script>
+</body>
+</html>

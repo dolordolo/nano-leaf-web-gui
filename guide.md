@@ -9,10 +9,11 @@ The light show itself uses no AI. Once it is installed, the person doesn't need 
 - Do the steps in order. Run one command at a time and read its output before you go on.
 - Copy the commands exactly. They work in PowerShell, Command Prompt and Git Bash.
 - If the output isn't what the step says, go to [Problems](#problems). Don't invent a fix.
-- Ask before you install Python. Nothing here needs administrator rights.
+- There is nothing to install besides the download. It doesn't need Python or administrator rights.
 - Ask the person one thing at a time, in short, plain sentences, and wait for the answer.
 - Don't open, print or send `lamp.json`. It holds the light's access key.
-- Don't change the program's code.
+- Don't change the program.
+- Don't turn off any Windows protection for it.
 
 ## Step 1: Ask two questions
 
@@ -43,10 +44,10 @@ Only the floor lamp has been tested. Wall panels (Shapes, Canvas, Elements, Line
 ## Step 2: Check the PC
 
 ```
-powershell.exe -NoProfile -Command "[Environment]::OSVersion.VersionString"
+powershell.exe -NoProfile -Command "[Environment]::OSVersion.VersionString; [Environment]::Is64BitOperatingSystem"
 ```
 
-Expected: `Microsoft Windows NT 10.0` and more numbers. This is right for Windows 10 and 11. On a Mac or Linux PC, stop: the light show only works on Windows.
+Expected: `Microsoft Windows NT 10.0` and more numbers, then `True`. This is right for Windows 10 and 11. On a Mac or Linux PC, stop: the light show only works on Windows.
 
 ## Step 3: Download
 
@@ -57,14 +58,14 @@ powershell.exe -NoProfile -Command "Test-Path ~\nano-leaf-web-gui"
 If it says `True`, it was downloaded before, so [update it](#if-it-was-downloaded-before). If it says `False`, run:
 
 ```
-powershell.exe -NoProfile -Command "cd ~; Invoke-WebRequest -UseBasicParsing https://github.com/dolordolo/nano-leaf-web-gui/archive/refs/heads/main.zip -OutFile nano-leaf.zip; Expand-Archive nano-leaf.zip . -Force; Rename-Item nano-leaf-web-gui-main nano-leaf-web-gui; Remove-Item nano-leaf.zip; Test-Path '~\nano-leaf-web-gui\Start lamp.bat'"
+powershell.exe -NoProfile -Command "cd ~; Invoke-WebRequest -UseBasicParsing https://github.com/dolordolo/nano-leaf-web-gui/archive/refs/heads/main.zip -OutFile nano-leaf.zip; Expand-Archive nano-leaf.zip . -Force; Rename-Item nano-leaf-web-gui-main nano-leaf-web-gui; Remove-Item nano-leaf.zip; Test-Path '~\nano-leaf-web-gui\lamp-control.exe'"
 ```
 
 Expected: `True`. Go to step 4.
 
 ### If it was downloaded before
 
-This gets the newest version and keeps the pairing, settings and presets. First close the light show, because it would keep using the old version:
+This gets the newest version and keeps the pairing, settings and presets. It also works for the older version that needed Python. First close the light show, because it would keep using the old version:
 
 ```
 powershell.exe -NoProfile -Command "try { Invoke-WebRequest -UseBasicParsing -Method Post -ContentType application/json -Body '{}' http://127.0.0.1:47824/quit | Out-Null; Start-Sleep 3; 'closed' } catch { 'not running' }"
@@ -73,38 +74,32 @@ powershell.exe -NoProfile -Command "try { Invoke-WebRequest -UseBasicParsing -Me
 Expected: `closed` or `not running`. Then update:
 
 ```
-powershell.exe -NoProfile -Command "Set-Variable ErrorActionPreference Stop; cd ~; Invoke-WebRequest -UseBasicParsing https://github.com/dolordolo/nano-leaf-web-gui/archive/refs/heads/main.zip -OutFile nano-leaf.zip; Expand-Archive nano-leaf.zip . -Force; Copy-Item nano-leaf-web-gui-main\* nano-leaf-web-gui -Recurse -Force; Remove-Item nano-leaf-web-gui-main -Recurse -Force; Remove-Item nano-leaf.zip; 'OK: updated'"
+powershell.exe -NoProfile -Command "Set-Variable ErrorActionPreference Stop; cd ~; Invoke-WebRequest -UseBasicParsing https://github.com/dolordolo/nano-leaf-web-gui/archive/refs/heads/main.zip -OutFile nano-leaf.zip; Expand-Archive nano-leaf.zip . -Force; Copy-Item nano-leaf-web-gui-main\* nano-leaf-web-gui -Recurse -Force; Remove-Item nano-leaf-web-gui-main -Recurse -Force; Remove-Item nano-leaf.zip; Remove-Item nano-leaf-web-gui\lightshow, nano-leaf-web-gui\install.ps1, nano-leaf-web-gui\requirements.txt, nano-leaf-web-gui\tests\test_panel.py, nano-leaf-web-gui\tests\test_analysis.py, nano-leaf-web-gui\tests\test_effects.py -Recurse -Force -ErrorAction SilentlyContinue; 'OK: updated'"
 ```
 
-Expected: `OK: updated`. Go on with step 4, even if it was installed before.
-
-## Step 4: Install
+Expected: `OK: updated`. Then check if the older version left its Python packages behind:
 
 ```
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ~\nano-leaf-web-gui\install.ps1"
+powershell.exe -NoProfile -Command "Test-Path ~\lamp-audio-venv"
 ```
 
-This takes a minute or two. If your command tool has a time limit, allow 5 minutes.
-
-Expected last line: `OK: setup is complete.`
-
-If it says `PROBLEM: Python 3.11 or newer is not installed`, ask: "Can I install Python? It's free and this program needs it." After a yes, run this, then run the install command again:
+If it says `True`, ask: "The new version doesn't need Python any more. Can I delete the old version's Python packages? They are in the folder lamp-audio-venv in your user folder." Only after a yes, and if they don't use the version in `old-python`, run:
 
 ```
-winget install -e --id Python.Python.3.13 --scope user --accept-source-agreements --accept-package-agreements
+powershell.exe -NoProfile -Command "Remove-Item ~\lamp-audio-venv -Recurse -Force; Test-Path ~\lamp-audio-venv"
 ```
 
-If `winget` isn't found, ask the person to install Python 3.13 from https://www.python.org/downloads/ and tell you when it's done.
+Expected: `False`. Leave Python itself alone, because other programs may use it. Go to step 4.
 
-## Step 5: Start
+## Step 4: Start
 
 ```
-powershell.exe -NoProfile -Command "cd ~\nano-leaf-web-gui; Start-Process '.\Start lamp.bat'; Start-Sleep 8; (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:47824/status).Content"
+powershell.exe -NoProfile -Command "cd ~\nano-leaf-web-gui; Start-Process .\lamp-control.exe; Start-Sleep 6; (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:47824/status).Content"
 ```
 
-Expected: the control panel opens in the browser, and you see `"state": "unpaired"`. If it says `"state": "running"`, the light is already paired, so go to step 7.
+Expected: the control panel opens in the browser, and you see `"state": "unpaired"`. If it says `"state": "running"`, the light is already paired, so go to step 6.
 
-## Step 6: Pair the light
+## Step 5: Pair the light
 
 Only the person can do this. Tell them:
 
@@ -121,9 +116,9 @@ powershell.exe -NoProfile -Command "(Invoke-WebRequest -UseBasicParsing http://1
 
 Expected: `"state": "running"` and the light's name.
 
-## Step 7: Test it with music
+## Step 6: Test it with music
 
-Ask the person to play a song on the PC, then run the status command from step 6 again.
+Ask the person to play a song on the PC, then run the status command from step 5 again.
 
 Expected: `"music_playing": true`. `listening_to` should be the headphones or speakers they hear the music from.
 
@@ -133,13 +128,15 @@ Ask: "Is the light moving with the music?" If yes, tell them:
 - With Bluetooth headphones, press **Test delay** under Tuning to line the light up with the sound.
 - Several effects flash. **Smoothness** softens them.
 
-## Step 8: Finish
+## Step 7: Finish
 
 Ask: "Do you want a desktop shortcut?" If yes:
 
 ```
-powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ~\nano-leaf-web-gui\install.ps1 -Shortcut"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& ~\nano-leaf-web-gui\shortcut.ps1"
 ```
+
+Expected: `OK: "Lamp control" is on the desktop.` A shortcut from an older version keeps working too.
 
 Then tell them:
 
@@ -147,32 +144,32 @@ Then tell them:
 - Closing the browser tab doesn't stop the light show. **Quit** on the page does, and it puts the light back to its normal scene. Ten minutes after the show was stopped and the page closed, the program quits by itself.
 - The Nanoleaf app can stay closed. If they use Nanoleaf Desktop, Orchestrator should be off.
 
-You're done. Say what you installed: the `nano-leaf-web-gui` and `lamp-audio-venv` folders in their user folder, and Python if you installed it.
+You're done. Say what you installed: the `nano-leaf-web-gui` folder in their user folder, and the shortcut if they wanted one.
 
 ## Problems
 
 | What you see | What to do |
 | --- | --- |
-| `PROBLEM: The packages did not install` | Check the internet connection, then repeat step 4 |
-| Can't connect to `127.0.0.1:47824` | Wait 10 seconds and run the status command again. If it still fails, repeat step 5 once |
+| Can't connect to `127.0.0.1:47824` | Wait 10 seconds and run the status command again. If it still fails, repeat step 4 once |
+| The program doesn't start, or Windows says it was blocked | The program isn't signed by a company, and some protection programs block that. Tell the person what the message says and let them decide. If it is Smart App Control, it can't make an exception, so stop here |
 | "No Nanoleaf light answered" | The PC and the light must be on the same home network, not a guest network. Turn off any VPN, check that the light has power, then press **Find my light** again |
 | "The lamp never opened its pairing window" | Press **Find my light** first, then tap **Connect to API** within two minutes |
 | No **Connect to API** button | Update the light's firmware in the Nanoleaf app. If the button still isn't there, this light isn't supported |
 | "Couldn't find the lamp" | Check that the light has power and is on the same network, then press **Start** on the page |
 | `"music_playing": false` while a song plays | `listening_to` shows which output it follows. In Windows sound settings, pick the output they are using, then wait 10 seconds |
 | "The lamp was switched to ..." | Someone picked a scene in the Nanoleaf app. Press **Start** on the page |
-| "'dict' object has no attribute 'startswith'" | This is an old version. [Update it](#if-it-was-downloaded-before), then do steps 4 and 5. The light doesn't need pairing again |
+| "'dict' object has no attribute 'startswith'" | This is an old version. [Update it](#if-it-was-downloaded-before), then do step 4. The light doesn't need pairing again |
 | `"state": "off"` | The light was switched off. Press **Turn on** on the page, or the button on the light's cable |
 | Anything else, or the light stays dark or looks wrong | Run the [command below](#what-the-light-answers). Tell the person exactly what the message and the command say, and suggest they send both to whoever gave them this guide |
 
 ### What the light answers
 
 ```
-powershell.exe -NoProfile -Command "cd ~\nano-leaf-web-gui; & ~\lamp-audio-venv\Scripts\python.exe -m lightshow lamp"
+powershell.exe -NoProfile -Command "cd ~\nano-leaf-web-gui; .\lamp-control.exe lamp | Out-String"
 ```
 
 It shows the light's model, firmware, LED count and scene. It changes nothing, and it leaves out the access key, the serial number and the network address, so the text is safe to send.
 
 ## Remove it
 
-Only if the person asks. They press **Quit** on the page first. Then delete the `nano-leaf-web-gui` and `lamp-audio-venv` folders in their user folder and the **Lamp control** shortcut. Ask before you delete anything.
+Only if the person asks. They press **Quit** on the page first. Then delete the `nano-leaf-web-gui` folder in their user folder and the **Lamp control** shortcut. If there is a `lamp-audio-venv` folder from an older version, delete that too. Ask before you delete anything.

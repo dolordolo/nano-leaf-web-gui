@@ -18,7 +18,7 @@ use crate::text::{base64, from_base64};
 use crate::{lock, object};
 
 pub const PORT: u16 = 47824;
-const PAGE: &str = include_str!("../../web/index.html");
+const PAGE: &str = include_str!("../web/index.html");
 const LARGEST_HEAD: usize = 16384;
 const LARGEST_BODY: usize = 32768;
 const MOST_CONNECTIONS: usize = 100;

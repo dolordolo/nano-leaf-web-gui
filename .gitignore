@@ -3,9 +3,10 @@ lamp.json
 settings.json
 presets.json
 
+# What the compiler makes. The finished program in this folder is part of the download
+/target/
+*.exe
+!/lamp-control.exe
+
 __pycache__/
 .venv/
-
-# The Rust version: what the compiler makes, and the finished program
-rust/target/
-*.exe

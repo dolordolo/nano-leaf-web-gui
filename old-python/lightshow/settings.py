@@ -6,7 +6,7 @@ from .colour import PALETTES, is_colour, swatch
 from .effects import EFFECTS
 from .scenes import SCENES
 
-FOLDER = Path(__file__).resolve().parent.parent
+FOLDER = Path(__file__).resolve().parent.parent.parent  # shared with the Rust version, so the lamp stays paired
 LAMP_FILE = FOLDER / "lamp.json"  # holds the access key, keep it private
 SETTINGS_FILE = FOLDER / "settings.json"
 SPOTS = 24  # places to paint on the lamp, whatever its number of LEDs

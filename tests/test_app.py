@@ -1,120 +1,21 @@
-"""The whole Rust program from the outside, against a simulated lamp on this PC. No real lamp or sound is used.
-
-Build it first, in the rust folder: cargo build --release --features testing --target-dir target/testing
-"""
+"""The whole program from the outside, against a simulated lamp on this PC."""
 import base64
 import http.client
 import json
-import os
 import socket
 import subprocess
-import tempfile
-import threading
 import time
 import unittest
 from http import HTTPStatus
-from http.server import ThreadingHTTPServer
-from pathlib import Path
-from unittest import mock
 
 import numpy as np
 
-from lightshow import lamp as lamps
-from tests.test_panel import KEY, SERIAL, FakeLamp, wrapped
+from tests.tools import KEY, LAMP, PROGRAM, SERIAL, WARM_WHITE, AppTest, FakeLamp, wrapped
 
-PROGRAM = Path(__file__).resolve().parent.parent / "rust" / "target" / "testing" / "release" / "lamp-control.exe"
-LAMP = f"127.8.{os.getpid() // 250 % 250}.{os.getpid() % 250 + 1}"  # its own address, so test runs can overlap
 NO_SOUND, DRUM, FAINT_NOISE = 0, 1, 2
 
 
-class RustApp(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        if not PROGRAM.exists():
-            raise unittest.SkipTest("the Rust version isn't built for testing")
-        cls.fake = ThreadingHTTPServer((LAMP, lamps.HTTP_PORT), FakeLamp)
-        threading.Thread(target=cls.fake.serve_forever, daemon=True).start()
-        cls.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        cls.udp.bind((LAMP, lamps.UDP_PORT))
-        cls.frames = []
-        threading.Thread(target=cls.receive, daemon=True).start()
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.fake.shutdown()
-        cls.fake.server_close()
-
-    @classmethod
-    def receive(cls):
-        while True:
-            data = cls.udp.recv(4096)
-            leds = np.frombuffer(data[2:], lamps.LED_DTYPE)
-            assert int.from_bytes(data[:2], "big") == len(leds) == 24 and list(leds["id"]) == list(range(24))
-            cls.frames.append((time.perf_counter(), leds["rgb"].astype(int)))
-
-    def setUp(self):
-        FakeLamp.scene, FakeLamp.pairing, FakeLamp.on = "Cozy Glow", False, True
-        FakeLamp.answers, FakeLamp.changes = {}, []
-        self.folder = Path(tempfile.mkdtemp())
-        self.write("lamp.json", {"ip": LAMP, "token": KEY})
-        self.write("settings.json", {"delay": 0, "mode": "pulse"})
-        self.app = None
-
-    def tearDown(self):
-        if self.app:
-            self.app.kill()
-            self.app.wait()
-            self.app.stdout.close()
-
-    def write(self, name, values):
-        (self.folder / name).write_text(json.dumps(values), encoding="utf-8")
-
-    def read(self, name):
-        return json.loads((self.folder / name).read_text(encoding="utf-8"))
-
-    def run_app(self, *args, **more):
-        env = {**os.environ, "LIGHTSHOW_NEIGHBOURS": LAMP}
-        return subprocess.Popen([PROGRAM, *args, "--folder", self.folder], stdout=subprocess.PIPE, text=True, encoding="utf-8",
-                                env={**env, **more})
-
-    def begin(self, state="running", *args):
-        """Starts the program, or the show in it."""
-        if self.app:
-            self.ask("POST", "/start")
-        else:
-            self.app = self.run_app("gui", "--no-browser", "--port", "0", *args)
-            self.port = int(self.app.stdout.readline().rsplit(":", 1)[1].strip("/\n"))
-        self.wait_for(state)
-
-    def ask(self, method, path, body=None, raw=None, **headers):
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=12)
-        headers = {"Content-Type": "application/json", **{k.replace("_", "-"): v for k, v in headers.items()}}
-        conn.request(method, path, raw if raw is not None else json.dumps(body or {}) if method == "POST" else None, headers)
-        reply = conn.getresponse()
-        answer = reply.status, reply.read()
-        conn.close()
-        return answer
-
-    def status(self):
-        return json.loads(self.ask("GET", "/status")[1])
-
-    def sound(self):
-        return json.loads(self.ask("GET", "/testing")[1])
-
-    def snapshot(self):
-        """What an open page is told."""
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
-        conn.request("GET", "/events")
-        event = json.loads(conn.getresponse().readline()[6:])
-        conn.close()
-        return event
-
-    def wait_for(self, state, seconds=5):
-        end = time.monotonic() + seconds
-        while (now := self.status())["state"] != state and time.monotonic() < end:
-            time.sleep(0.02)
-        self.assertEqual(now["state"], state, now["message"])
-
+class App(AppTest):
     # ---------------------------------------------------------------- the panel
 
     def test_only_this_pcs_own_page_is_allowed(self):
@@ -165,31 +66,6 @@ class RustApp(unittest.TestCase):
         event = self.snapshot()
         self.assertEqual((event["state"], len(event["leds"]), len(event["meter"])), ("running", 24, 36))
         self.assertNotIn(KEY, json.dumps(event))
-
-    def test_same_page_as_python(self):
-        """What the page is told when it loads, and while it is open, has the same parts as in the Python version."""
-        from lightshow import server, settings, show
-        with mock.patch.object(show, "NowPlaying", return_value=mock.Mock(title="", artist="", cover=None, colours=None, version=0)):
-            mine = server.PanelServer(show.Show(settings.DEFAULTS), port=0)
-        panel = server.Panel.__new__(server.Panel)
-        panel.server = mine
-        self.write("settings.json", {})
-        self.begin()
-        for page in ("sound", "effects"):
-            theirs = self.ask("GET", f"/{page}")[1].decode()
-            options = [json.JSONDecoder().raw_decode(text, text.index('{"page"'))[0] for text in (panel.page(page), theirs)]
-            if page == "sound":  # Python also sends these, but the page doesn't use them
-                del options[0]["defaults"]["source"], options[0]["defaults"]["effects"]
-            self.assertEqual(*options)
-            self.assertEqual([list(o["effects"]) + list(o["palettes"]) for o in options][0], list(options[1]["effects"]) + list(options[1]["palettes"]))
-        event, wanted = self.snapshot(), panel.snapshot()
-        self.assertEqual(event.keys(), wanted.keys())
-        self.assertEqual(event["settings"], wanted["settings"])
-        self.assertEqual(event["song"].keys(), wanted["song"].keys())
-        for path, pictures in (("/previews", 11), ("/previews/effects", 19)):
-            found = json.loads(self.ask("GET", path)[1])
-            self.assertEqual([len(found)] + [len(p) for p in found.values()], [pictures] + [60 * 24 * 4] * pictures)
-        mine.server_close()
 
     def test_colours_from_a_picture(self):
         self.begin()
@@ -330,10 +206,9 @@ class RustApp(unittest.TestCase):
 
     def test_changing_everything_while_it_runs(self):
         """Every effect of both pages, one after another."""
-        from lightshow.effects import EFFECTS
-        from lightshow.scenes import SCENES
         self.begin()
-        for sound, scene in zip([*EFFECTS, "auto"] * 2, [*SCENES, "painted"]):
+        sounds, scenes = (list(json.loads(self.ask("GET", path)[1])) for path in ("/previews", "/previews/effects"))
+        for sound, scene in zip([*sounds, "auto"] * 2, [*scenes, "painted"]):
             self.ask("POST", "/settings", {"source": "effects", "effects": {"mode": scene}})
             time.sleep(0.15)
             self.assertEqual((self.snapshot()["effect"], self.status()["message"]), (scene, ""))
@@ -428,7 +303,7 @@ class RustApp(unittest.TestCase):
                 self.ask("POST", "/stop")
                 self.assertEqual((self.status()["state"], self.status()["message"]), ("stopped", ""))
                 time.sleep(0.05)
-                self.assertTrue((self.frames[-1][1] == lamps.WARM_WHITE).all())
+                self.assertTrue((self.frames[-1][1] == WARM_WHITE).all())
                 self.assertEqual([list(change) for change in FakeLamp.changes], [["write"]])  # no scene was picked
                 self.assertEqual(self.read("lamp.json")["scene"], "")
 

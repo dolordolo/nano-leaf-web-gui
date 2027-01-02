@@ -15,11 +15,7 @@ The panel only answers this PC, and only its own page. The light's access key is
 
 ## Memory
 
-The program takes about 26 MB on the Effects page and 35 MB on the Sound page. Three things keep it there, and `tests/test_memory.py` checks the first two:
-
-- numpy's matrix library sets aside about 30 MB for each processor core when it loads. `lightshow/__init__.py` limits it to one, and the few matrix products use `np.einsum`, which doesn't need it at all. So avoid `@`, `np.dot` and `np.linalg` here.
-- The part that reads the current song and its cover only loads once the Sound page is used.
-- When the show is stopped or failed and no page is open, the program quits after 10 minutes.
+The program takes about 2 MB on the Effects page and 4 MB on the Sound page, and up to 30 MB of RAM with the parts of Windows it shares with other programs. It doesn't grow while it runs. The part that reads the current song only starts once the Sound page is used. When the show is stopped or failed and no page is open, the program quits after 10 minutes.
 
 ## Effects that follow sound
 
@@ -77,31 +73,62 @@ These stand still:
 
 **From a picture** shrinks the picture in your browser and sends only that small copy to the program on your PC. Nothing goes online.
 
+## The code
+
+The program is written in Rust, in `src`. It uses no packages from the internet: sound, songs, covers and the web panel go through functions that are part of Windows or written here.
+
+| File | What it does |
+| --- | --- |
+| `audio.rs`, `analysis.rs` | Records the sound and finds the beat, tempo and spectrum |
+| `effects.rs`, `scenes.rs`, `stage.rs` | The effects with and without sound, and what turns them into light |
+| `colour.rs`, `palettes.rs` | Color blending and the palettes |
+| `show.rs` | The loop that plays, and everything around starting, stopping and on/off |
+| `lamp.rs` | Talks to the light |
+| `server.rs`, `web/index.html` | The panel. The page is built into the program |
+| `song.rs`, `cover.rs`, `windows.rs` | The current song and its cover, from Windows |
+| `settings.rs`, `presets.rs`, `json.rs` | What is saved |
+
+The first version was written in Python. It still works and is kept in [old-python](../old-python/README.md).
+
+## Building it
+
+You need [Rust](https://www.rust-lang.org/) 1.100 or newer and Microsoft's C++ build tools. In PowerShell, from the project folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build.ps1
+```
+
+That puts a new `lamp-control.exe` in the project folder.
+
 ## Adding an effect
 
-Write a class in `lightshow/effects.py` with a `name`, a `hint` and a `draw` method that returns one color per LED, then add it to `EFFECTS`. For one without sound, use `lightshow/scenes.py` and `SCENES`. The panel picks it up and draws its preview by itself.
-
-## The Rust version
-
-The same program in Rust is in [rust](../rust/README.md). It takes a tenth of the memory and needs no Python.
+Write a type that implements `Effect` in `src/effects.rs` and add it to `SOUND`. For one without sound, use `src/scenes.rs` and `SCENES`. Often a function that gives the color of one LED is enough there. Then build the program. The panel picks the effect up and draws its preview by itself.
 
 ## Without the panel
 
-The Python environment is in `%USERPROFILE%\lamp-audio-venv`. In PowerShell, from the project folder:
+In PowerShell, from the project folder. `| Out-Host` makes PowerShell wait for the program:
 
 ```powershell
-& "$env:USERPROFILE\lamp-audio-venv\Scripts\python.exe" -m lightshow run --mode fusion --palette sunset
-& "$env:USERPROFILE\lamp-audio-venv\Scripts\python.exe" -m lightshow check
-& "$env:USERPROFILE\lamp-audio-venv\Scripts\python.exe" -m lightshow lamp
-& "$env:USERPROFILE\lamp-audio-venv\Scripts\python.exe" -m lightshow --help
+.\lamp-control.exe run --mode fusion --palette sunset | Out-Host
+.\lamp-control.exe check | Out-Host
+.\lamp-control.exe lamp | Out-Host
+.\lamp-control.exe --help | Out-Host
 ```
 
 http://127.0.0.1:47824/status gives a short summary of the running show as JSON.
 
 ## Tests
 
+They use a made-up drum and a simulated lamp, so nothing lights up. From the project folder:
+
 ```powershell
-& "$env:USERPROFILE\lamp-audio-venv\Scripts\python.exe" -m unittest
+cargo test --release --lib
 ```
 
-They use a made-up drum loop and a simulated lamp, so nothing lights up.
+These run the whole program from the outside and compare it with the Python version. They need Python with numpy, which setting up [old-python](../old-python/README.md) gives you:
+
+```powershell
+cargo build --release --example draw
+cargo build --release --features testing --target-dir target/testing
+& "$env:USERPROFILE\lamp-audio-venv\Scripts\python.exe" -m unittest
+```

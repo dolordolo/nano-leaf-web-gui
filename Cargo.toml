@@ -5,7 +5,7 @@ edition = "2024"
 description = "A music light show for Nanoleaf Matter Wi-Fi lights, driven by Windows audio"
 publish = false
 
-# No packages from the internet: everything the program needs is in this folder or part of Windows.
+# No packages from the internet: everything the program needs is in src or part of Windows.
 [dependencies]
 
 [features]
