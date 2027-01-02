@@ -19,10 +19,10 @@ def follow(playing):
 
 
 async def _follow(playing):
-    last = None
+    last = manager = None
     while not playing.closing.is_set():
         try:
-            manager = await Sessions.request_async()
+            manager = manager or await Sessions.request_async()  # Windows loses some memory with every new one
             session = manager.get_current_session()
             about = await session.try_get_media_properties_async() if session else None
             playing.title, playing.artist = (about.title, about.artist) if about else ("", "")
@@ -34,7 +34,7 @@ async def _follow(playing):
                 playing.cover, playing.colours = read_cover(data) if data else (None, None)
                 playing.version += 1
         except (OSError, RuntimeError, ValueError):
-            pass  # the player closed or is changing songs
+            manager = None  # the player closed or is changing songs
         await asyncio.sleep(1.5)
 
 

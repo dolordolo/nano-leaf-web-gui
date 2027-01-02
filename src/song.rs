@@ -12,6 +12,7 @@ const MANAGERS: Guid = guid("2050c4ee-11a0-57de-aed7-c97c70338245");
 const ASYNC_INFO: Guid = guid("00000036-0000-0000-C000-000000000046");
 const STREAM: Guid = guid("0000000c-0000-0000-C000-000000000046");
 const LARGEST_COVER: usize = 20_000_000;
+const PAUSE: Duration = Duration::from_millis(1500); // between two looks
 
 #[link(name = "runtimeobject")]
 unsafe extern "system" {
@@ -39,14 +40,18 @@ pub struct Song {
 pub fn follow(song: &Mutex<Song>, wanted: impl Fn() -> bool) {
     let mut apartment = None; // until the first look, nothing of this takes memory
     let mut last = None;
+    let mut manager = None; // kept, because Windows loses some memory every time it hands out a new one
     loop {
         if !wanted() {
             std::thread::sleep(Duration::from_millis(500));
             continue;
         }
         apartment.get_or_insert_with(Apartment::new);
-        // If this fails, the player closed or is changing songs.
-        if let Ok((title, artist, data)) = playing() {
+        let found = playing(&mut manager);
+        if found.is_err() {
+            manager = None; // the player closed or is changing songs, or Windows' media service started again
+        }
+        if let Ok((title, artist, data)) = found {
             let mut hash = DefaultHasher::new();
             data.hash(&mut hash);
             let now = (title.clone(), artist.clone(), hash.finish());
@@ -58,16 +63,17 @@ pub fn follow(song: &Mutex<Song>, wanted: impl Fn() -> bool) {
                 *song = Song { title, artist, cover, colours, version: song.version + 1 };
             }
         }
-        std::thread::sleep(Duration::from_millis(1500));
+        std::thread::sleep(PAUSE);
     }
 }
 
 /// Title, artist and cover file. Players often add the cover a moment after the title.
-fn playing() -> Done<(String, String, Option<Vec<u8>>)> {
+fn playing(manager: &mut Option<Com>) -> Done<(String, String, Option<Vec<u8>>)> {
+    let manager = match manager {
+        Some(manager) => manager,
+        None => manager.insert(new_manager()?),
+    };
     unsafe {
-        let class = Text::new("Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager")?;
-        let managers = receive(|out| check(RoGetActivationFactory(class.0, &MANAGERS, out)))?;
-        let manager = finished(receive(|out| call!(managers, 6, out => *mut Ptr))?)?;
         let Some(session) = maybe(|out| call!(manager, 6, out => *mut Ptr))? else {
             return Ok(Default::default());
         };
@@ -77,6 +83,15 @@ fn playing() -> Done<(String, String, Option<Vec<u8>>)> {
         call!(about, 9, &mut artist.0 => *mut Ptr)?;
         let picture = maybe(|out| call!(about, 15, out => *mut Ptr))?;
         Ok((title.read(), artist.read(), picture.map(|p| download(&p)).transpose()?.flatten()))
+    }
+}
+
+/// Knows which programs play something.
+fn new_manager() -> Done<Com> {
+    unsafe {
+        let class = Text::new("Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager")?;
+        let managers = receive(|out| check(RoGetActivationFactory(class.0, &MANAGERS, out)))?;
+        finished(receive(|out| call!(managers, 6, out => *mut Ptr))?)
     }
 }
 
@@ -127,5 +142,38 @@ impl Text {
 impl Drop for Text {
     fn drop(&mut self) {
         unsafe { WindowsDeleteString(self.0) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::c_void;
+
+    #[link(name = "psapi")]
+    unsafe extern "system" {
+        fn GetProcessMemoryInfo(process: *const c_void, counters: *mut usize, size: u32) -> i32;
+    }
+
+    /// The memory of this process, in bytes.
+    fn memory() -> usize {
+        let mut counters = [0; 10]; // PROCESS_MEMORY_COUNTERS_EX, the last one is the private memory
+        unsafe { GetProcessMemoryInfo(-1_isize as *const c_void, counters.as_mut_ptr(), 80) };
+        counters[9]
+    }
+
+    /// It looks every 1.5 seconds for as long as the Sound page is used, so even a small leak adds up.
+    /// This covers about ten minutes of that. Run it alone, because other tests use memory too.
+    #[test]
+    #[ignore = "needs a desktop with Windows' media service"]
+    fn looking_for_hours_takes_no_memory() {
+        let (_apartment, mut manager) = (Apartment::new(), None);
+        let mut look = |times| (0..times).for_each(|_| drop(playing(&mut manager)));
+        look(50);
+        let before = memory();
+        look(400);
+        let grown = memory().saturating_sub(before) / 1024;
+        println!("grown by {grown} KB in 400 looks");
+        assert!(grown < 400, "{grown} KB");
     }
 }

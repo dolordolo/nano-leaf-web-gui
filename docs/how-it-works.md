@@ -123,7 +123,10 @@ They use a made-up drum and a simulated lamp, so nothing lights up. From the pro
 
 ```powershell
 cargo test --release --lib
+cargo test --release --lib song -- --ignored
 ```
+
+The second one asks Windows for the current song 450 times and checks that this takes no memory. It runs alone, because other tests use memory too.
 
 These run the whole program from the outside and compare it with the Python version. They need Python with numpy, which setting up [old-python](../old-python/README.md) gives you:
 
